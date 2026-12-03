@@ -7,8 +7,14 @@ import { formatJsonResponse } from "@/utils/responses.js";
 import { debug } from "@/utils/debug.js";
 import packageJson from "../package.json" with { type: "json" };
 
-export function createServer(client: GoCDClient): Server {
+interface ToolLifecycle {
+    onToolStart?: () => void;
+    onToolEnd?: () => void;
+}
+
+export function createServer(client: GoCDClient, lifecycle: ToolLifecycle = {}): Server {
     debug.server("Creating MCP server v%s", packageJson.version);
+    const { onToolStart, onToolEnd } = lifecycle;
     const server = new Server({ name: "gocd-mcp", version: packageJson.version }, { capabilities: { tools: {} } });
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -34,9 +40,14 @@ export function createServer(client: GoCDClient): Server {
             };
         }
 
-        const result = await handleToolCall(client, token, name, (args as Record<string, unknown>) || {});
-        debug.tools("Tool call completed: %s (isError: %s)", name, result.isError ?? false);
-        return result;
+        onToolStart?.();
+        try {
+            const result = await handleToolCall(client, token, name, (args as Record<string, unknown>) || {});
+            debug.tools("Tool call completed: %s (isError: %s)", name, result.isError ?? false);
+            return result;
+        } finally {
+            onToolEnd?.();
+        }
     });
 
     return server;
