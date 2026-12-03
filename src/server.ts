@@ -7,6 +7,17 @@ import { formatJsonResponse } from "@/utils/responses.js";
 import { debug } from "@/utils/debug.js";
 import packageJson from "../package.json" with { type: "json" };
 
+const TOOL_TIMEOUT_MS = 55_000;
+
+function createToolSignal(source: AbortSignal) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(new Error("Tool call timed out")), TOOL_TIMEOUT_MS);
+    const signal = AbortSignal.any([source, controller.signal]);
+    const cleanup = () => clearTimeout(timeout);
+
+    return { signal, cleanup };
+}
+
 interface ToolLifecycle {
     onToolStart?: () => void;
     onToolEnd?: () => void;
@@ -22,7 +33,7 @@ export function createServer(client: GoCDClient, lifecycle: ToolLifecycle = {}):
         return { tools: allTools };
     });
 
-    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         const { name, arguments: args } = request.params;
         debug.tools("Tool call received: %s with args: %O", name, args);
 
@@ -40,12 +51,15 @@ export function createServer(client: GoCDClient, lifecycle: ToolLifecycle = {}):
             };
         }
 
+        const { signal, cleanup } = createToolSignal(extra.signal);
         onToolStart?.();
         try {
-            const result = await handleToolCall(client, token, name, (args as Record<string, unknown>) || {});
+            const result = await handleToolCall(client, token, name, (args as Record<string, unknown>) || {}, signal);
+            signal.throwIfAborted();
             debug.tools("Tool call completed: %s (isError: %s)", name, result.isError ?? false);
             return result;
         } finally {
+            cleanup();
             onToolEnd?.();
         }
     });
