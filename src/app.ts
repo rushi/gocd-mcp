@@ -13,6 +13,11 @@ import { debug } from "@/utils/debug.js";
 
 const DEFAULT_SESSION_TTL_MS = 30 * 60 * 1000;
 
+interface AppOptions {
+    stateless?: boolean;
+    sessionTtlMs?: number;
+}
+
 interface McpSession {
     server: Server;
     transport: StreamableHTTPServerTransport;
@@ -20,7 +25,8 @@ interface McpSession {
     timeout?: NodeJS.Timeout;
 }
 
-export async function createApp(client: GoCDClient, sessionTtlMs = DEFAULT_SESSION_TTL_MS) {
+export async function createApp(client: GoCDClient, options: AppOptions = {}) {
+    const { stateless = false, sessionTtlMs = DEFAULT_SESSION_TTL_MS } = options;
     const fastify = Fastify({ logger: false });
     const sessions = new Map<string, McpSession>();
 
@@ -104,6 +110,35 @@ export async function createApp(client: GoCDClient, sessionTtlMs = DEFAULT_SESSI
 
         debug.http("MCP request received: %s %s (sessionId: %s)", request.method, request.url, sessionId ?? "none");
         return runWithRequestToken(match[1], async () => {
+            if (stateless) {
+                if (request.method !== "POST") {
+                    reply
+                        .code(405)
+                        .header("Allow", "POST")
+                        .send({
+                            jsonrpc: "2.0",
+                            error: { code: -32000, message: "Method not allowed. Stateless MCP supports POST only." },
+                            id: null,
+                        });
+                    return;
+                }
+
+                const mcpServer = createServer(client);
+                const transport = new StreamableHTTPServerTransport({
+                    sessionIdGenerator: undefined,
+                    enableJsonResponse: true,
+                });
+
+                await mcpServer.connect(transport);
+                try {
+                    await transport.handleRequest(request.raw, reply.raw, request.body);
+                    debug.http("MCP request completed: %s %s", request.method, request.url);
+                } finally {
+                    await mcpServer.close();
+                }
+                return;
+            }
+
             let completeRequest: (() => void) | undefined;
             let transport: StreamableHTTPServerTransport | undefined;
             const scheduleInitialExpiration = () => {

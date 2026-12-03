@@ -5,6 +5,7 @@ import { FastifyInstance } from "fastify";
 import nock from "nock";
 import { GoCDClient } from "@/client/gocd-client.js";
 import { createApp } from "@/app.js";
+import { getCurrentToken } from "@/request-context.js";
 
 const apps: FastifyInstance[] = [];
 const initializeBody = {
@@ -18,8 +19,13 @@ const initializeBody = {
     },
 };
 
-async function createTestApp(client: GoCDClient = {} as GoCDClient, sessionTtlMs?: number) {
-    const app = await createApp(client, sessionTtlMs);
+interface TestAppOptions {
+    stateless?: boolean;
+    sessionTtlMs?: number;
+}
+
+async function createTestApp(client: GoCDClient = {} as GoCDClient, options: TestAppOptions = {}) {
+    const app = await createApp(client, options);
     apps.push(app);
 
     return app;
@@ -139,7 +145,7 @@ describe("MCP Bearer authentication", () => {
     });
 
     it("expires an idle MCP session", async () => {
-        const app = await createTestApp({} as GoCDClient, 25);
+        const app = await createTestApp({} as GoCDClient, { sessionTtlMs: 25 });
         const initialized = await initializeSession(app, "token-a");
         const sessionId = initialized.headers["mcp-session-id"];
 
@@ -156,7 +162,7 @@ describe("MCP Bearer authentication", () => {
 
     it("does not expire a session during an active tool call", async () => {
         const client = new GoCDClient({ serverUrl: "https://gocd.example.com", rejectUnauthorized: true });
-        const app = await createTestApp(client, 25);
+        const app = await createTestApp(client, { sessionTtlMs: 25 });
         const initialized = await initializeSession(app, "token-a");
         const sessionId = initialized.headers["mcp-session-id"];
         const scope = nock("https://gocd.example.com")
@@ -179,7 +185,7 @@ describe("MCP Bearer authentication", () => {
 
     it("does not expire on client disconnect while the tool call is running", async () => {
         const client = new GoCDClient({ serverUrl: "https://gocd.example.com", rejectUnauthorized: true });
-        const app = await createTestApp(client, 100);
+        const app = await createTestApp(client, { sessionTtlMs: 100 });
         let toolResponse: ServerResponse | undefined;
         app.addHook("preHandler", async (request, reply) => {
             if ((request.body as { method?: string })?.method === "tools/call") {
@@ -240,6 +246,58 @@ describe("MCP Bearer authentication", () => {
             });
 
             expect(response.statusCode).toBe(200);
+            expect(close).toHaveBeenCalledTimes(1);
+        } finally {
+            close.mockRestore();
+        }
+    });
+});
+
+describe("stateless MCP mode", () => {
+    it("serves initialize and tools/list without process-local session state", async () => {
+        const app = await createTestApp({} as GoCDClient, { stateless: true });
+
+        const initialized = await initializeSession(app, "token-a");
+        const toolsList = await app.inject({
+            method: "POST",
+            url: "/mcp",
+            headers: { ...getMcpHeaders("token-a"), "content-type": "application/json" },
+            payload: { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+        });
+
+        expect(initialized.statusCode).toBe(200);
+        expect(initialized.headers["mcp-session-id"]).toBeUndefined();
+        expect(initialized.headers["content-type"]).toContain("application/json");
+        expect(toolsList.statusCode).toBe(200);
+        expect(toolsList.json().result.tools.length).toBeGreaterThan(0);
+        expect(getCurrentToken()).toBeUndefined();
+    });
+
+    it.each(["GET", "DELETE"] as const)("rejects stateless %s requests without opening a stream", async (method) => {
+        const app = await createTestApp({} as GoCDClient, { stateless: true });
+
+        const response = await app.inject({ method, url: "/mcp", headers: getMcpHeaders("token-a") });
+
+        expect(response.statusCode).toBe(405);
+        expect(response.headers.allow).toBe("POST");
+    });
+
+    it.each([
+        { label: "successful", payload: initializeBody, status: 200 },
+        { label: "malformed", payload: { jsonrpc: "2.0", id: 2, method: 42 }, status: 400 },
+    ])("closes the per-request server after $label requests", async ({ payload, status }) => {
+        const app = await createTestApp({} as GoCDClient, { stateless: true });
+        const close = vi.spyOn(Server.prototype, "close");
+
+        try {
+            const response = await app.inject({
+                method: "POST",
+                url: "/mcp",
+                headers: { ...getMcpHeaders("token-a"), "content-type": "application/json" },
+                payload,
+            });
+
+            expect(response.statusCode).toBe(status);
             expect(close).toHaveBeenCalledTimes(1);
         } finally {
             close.mockRestore();
