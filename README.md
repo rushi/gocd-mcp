@@ -63,7 +63,7 @@ Set the following environment variables on the server:
 - `GOCD_SERVER_URL`: The URL of your GoCD server (e.g., `https://gocd.example.com`)
 - `MCP_HOST`: Host to bind the MCP server to (default: `0.0.0.0`)
 - `MCP_PORT`: Port for the MCP server to listen on (default: `3000`)
-- `GOCD_CA_CERT`: Path to a PEM file holding the CA certificate that signed your GoCD server's certificate
+- `GOCD_CA_CERT`: Path to a PEM trust anchor for your GoCD server's certificate (the server certificate for self-signed TLS, or the private root plus required intermediates for a private CA)
 - `GOCD_REJECT_UNAUTHORIZED`: Set to `false` to skip TLS certificate verification (default: verification is on)
 
 You can create a `.env` file in the project root:
@@ -78,7 +78,7 @@ MCP_PORT=3000
 
 #### Self-signed certificates
 
-A GoCD server behind a self-signed or private-CA certificate fails with `unable to verify the first certificate` or `self-signed certificate in certificate chain`. Point `GOCD_CA_CERT` at the CA that signed it, which keeps verification on:
+A GoCD server behind a self-signed or private-CA certificate fails with `unable to verify the first certificate` or `self-signed certificate in certificate chain`. For a self-signed server certificate, point `GOCD_CA_CERT` at that certificate. For a private CA, point it at the private root, or at a PEM bundle containing the root and required intermediates. This keeps verification on:
 
 ```env
 GOCD_CA_CERT=/etc/ssl/certs/homelab-ca.pem

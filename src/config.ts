@@ -44,10 +44,11 @@ export function loadConfig(): Config {
         }
     }
 
+    const tlsDisabledWarning =
+        "WARNING: GOCD_REJECT_UNAUTHORIZED=false. TLS certificates from the GoCD server are not verified, which allows man-in-the-middle attacks. Prefer GOCD_CA_CERT.";
+
     if (!rejectUnauthorized) {
-        console.error(
-            "WARNING: GOCD_REJECT_UNAUTHORIZED=false. TLS certificates from the GoCD server are not verified, which allows man-in-the-middle attacks. Prefer GOCD_CA_CERT.",
-        );
+        console.error(tlsDisabledWarning);
     }
 
     return {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -6,22 +6,24 @@ import { loadConfig } from "@/config.js";
 
 const CERT = "-----BEGIN CERTIFICATE-----\nnot-a-real-cert\n-----END CERTIFICATE-----\n";
 
-describe("loadConfig() TLS options", () => {
-    let tempDir: string;
+const tempDir = mkdtempSync(join(tmpdir(), "gocd-mcp-config-"));
 
+describe("loadConfig() TLS options", () => {
     beforeEach(() => {
-        tempDir = mkdtempSync(join(tmpdir(), "gocd-mcp-config-"));
         process.env.GOCD_SERVER_URL = "https://gocd.example.com";
         delete process.env.GOCD_REJECT_UNAUTHORIZED;
         delete process.env.GOCD_CA_CERT;
     });
 
     afterEach(() => {
-        rmSync(tempDir, { recursive: true, force: true });
         delete process.env.GOCD_SERVER_URL;
         delete process.env.GOCD_REJECT_UNAUTHORIZED;
         delete process.env.GOCD_CA_CERT;
         vi.restoreAllMocks();
+    });
+
+    afterAll(() => {
+        rmSync(tempDir, { recursive: true, force: true });
     });
 
     it("should verify certificates by default", () => {
