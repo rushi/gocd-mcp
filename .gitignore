@@ -6,3 +6,5 @@ dist/
 coverage/
 /.mcp.json
 /.serena
+.Trash
+.tmp.*js
