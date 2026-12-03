@@ -4,7 +4,7 @@ import { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 import { createServer } from "@/server.js";
 
-vi.mock("@/index.js", () => ({ getCurrentToken: () => "test-token" }));
+vi.mock("@/request-context.js", () => ({ getCurrentToken: () => "test-token" }));
 
 const servers: Server[] = [];
 
