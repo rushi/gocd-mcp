@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FastifyInstance } from "fastify";
+import nock from "nock";
 import { GoCDClient } from "@/client/gocd-client.js";
 import { createApp } from "@/app.js";
 
@@ -15,8 +16,8 @@ const initializeBody = {
     },
 };
 
-async function createTestApp() {
-    const app = await createApp({} as GoCDClient);
+async function createTestApp(client: GoCDClient = {} as GoCDClient) {
+    const app = await createApp(client);
     apps.push(app);
 
     return app;
@@ -72,5 +73,53 @@ describe("MCP Bearer authentication", () => {
         expect(initialized.statusCode).toBe(200);
         expect(sessionId).toBeDefined();
         expect(response.statusCode).toBe(401);
+    });
+
+    it("keeps tokens isolated across concurrent tool calls", async () => {
+        const client = new GoCDClient({ serverUrl: "https://gocd.example.com", rejectUnauthorized: true });
+        const app = await createTestApp(client);
+        const initialized = await app.inject({
+            method: "POST",
+            url: "/mcp",
+            headers: { ...getMcpHeaders("token-a"), "content-type": "application/json" },
+            payload: initializeBody,
+        });
+        const sessionId = initialized.headers["mcp-session-id"];
+        await app.inject({
+            method: "POST",
+            url: "/mcp",
+            headers: { ...getMcpHeaders("token-a"), "content-type": "application/json", "mcp-session-id": sessionId },
+            payload: { jsonrpc: "2.0", method: "notifications/initialized" },
+        });
+        const scopeA = nock("https://gocd.example.com")
+            .get("/go/api/dashboard")
+            .matchHeader("authorization", "Bearer token-a")
+            .delay(20)
+            .reply(200, { pipeline_groups: [] });
+        const scopeB = nock("https://gocd.example.com")
+            .get("/go/api/dashboard")
+            .matchHeader("authorization", "Bearer token-b")
+            .delay(20)
+            .reply(200, { pipeline_groups: [] });
+        const call = (id: number, token: string) => {
+            return app.inject({
+                method: "POST",
+                url: "/mcp",
+                headers: { ...getMcpHeaders(token), "content-type": "application/json", "mcp-session-id": sessionId },
+                payload: {
+                    jsonrpc: "2.0",
+                    id,
+                    method: "tools/call",
+                    params: { name: "list_pipelines", arguments: {} },
+                },
+            });
+        };
+
+        const [responseA, responseB] = await Promise.all([call(2, "token-a"), call(3, "token-b")]);
+
+        expect(responseA.statusCode).toBe(200);
+        expect(responseB.statusCode).toBe(200);
+        expect(scopeA.isDone()).toBe(true);
+        expect(scopeB.isDone()).toBe(true);
     });
 });

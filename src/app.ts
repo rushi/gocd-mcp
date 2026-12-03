@@ -6,7 +6,7 @@ import { castArray } from "lodash-es";
 import { randomUUID } from "crypto";
 import { GoCDClient } from "@/client/gocd-client.js";
 import { createServer } from "@/server.js";
-import { setCurrentToken } from "@/request-context.js";
+import { runWithRequestToken } from "@/request-context.js";
 import { debug } from "@/utils/debug.js";
 
 export async function createApp(client: GoCDClient) {
@@ -38,9 +38,7 @@ export async function createApp(client: GoCDClient) {
         }
 
         debug.http("MCP request received: %s %s (sessionId: %s)", request.method, request.url, sessionId ?? "none");
-        setCurrentToken(match[1]);
-
-        try {
+        return runWithRequestToken(match[1], async () => {
             let transport = sessionId ? transports.get(sessionId) : undefined;
 
             if (!transport) {
@@ -76,9 +74,7 @@ export async function createApp(client: GoCDClient) {
 
             await transport.handleRequest(request.raw, reply.raw, request.body);
             debug.http("MCP request completed: %s %s", request.method, request.url);
-        } finally {
-            setCurrentToken(undefined);
-        }
+        });
     });
 
     fastify.get("/health", async () => {
