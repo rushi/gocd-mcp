@@ -1,4 +1,4 @@
-import Fastify from "fastify";
+import Fastify, { FastifyReply, FastifyRequest } from "fastify";
 import compress from "@fastify/compress";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -23,6 +23,42 @@ interface McpSession {
     transport: StreamableHTTPServerTransport;
     activeRequests: number;
     timeout?: NodeJS.Timeout;
+}
+
+async function handleTransportRequest(
+    transport: StreamableHTTPServerTransport,
+    request: FastifyRequest,
+    reply: FastifyReply,
+) {
+    await transport.handleRequest(request.raw, reply.raw, request.body);
+    debug.http("MCP request completed: %s %s", request.method, request.url);
+}
+
+async function handleStatelessRequest(client: GoCDClient, request: FastifyRequest, reply: FastifyReply) {
+    if (request.method !== "POST") {
+        reply
+            .code(405)
+            .header("Allow", "POST")
+            .send({
+                jsonrpc: "2.0",
+                error: { code: -32000, message: "Method not allowed. Stateless MCP supports POST only." },
+                id: null,
+            });
+        return;
+    }
+
+    const mcpServer = createServer(client);
+    const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+    });
+
+    await mcpServer.connect(transport);
+    try {
+        await handleTransportRequest(transport, request, reply);
+    } finally {
+        await mcpServer.close();
+    }
 }
 
 export async function createApp(client: GoCDClient, options: AppOptions = {}) {
@@ -93,10 +129,10 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
 
     fastify.all("/mcp", async (request, reply) => {
         const authHeader = request.headers.authorization;
-        const match = authHeader?.match(/^Bearer\s+(.+)$/i);
+        const token = authHeader?.match(/^Bearer\s+(.+)$/i)?.[1];
         const sessionId = request.headers["mcp-session-id"] as string | undefined;
 
-        if (!match) {
+        if (!token) {
             reply
                 .code(401)
                 .header("WWW-Authenticate", 'Bearer realm="gocd-mcp"')
@@ -109,33 +145,9 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
         }
 
         debug.http("MCP request received: %s %s (sessionId: %s)", request.method, request.url, sessionId ?? "none");
-        return runWithRequestToken(match[1], async () => {
+        return runWithRequestToken(token, async () => {
             if (stateless) {
-                if (request.method !== "POST") {
-                    reply
-                        .code(405)
-                        .header("Allow", "POST")
-                        .send({
-                            jsonrpc: "2.0",
-                            error: { code: -32000, message: "Method not allowed. Stateless MCP supports POST only." },
-                            id: null,
-                        });
-                    return;
-                }
-
-                const mcpServer = createServer(client);
-                const transport = new StreamableHTTPServerTransport({
-                    sessionIdGenerator: undefined,
-                    enableJsonResponse: true,
-                });
-
-                await mcpServer.connect(transport);
-                try {
-                    await transport.handleRequest(request.raw, reply.raw, request.body);
-                    debug.http("MCP request completed: %s %s", request.method, request.url);
-                } finally {
-                    await mcpServer.close();
-                }
+                await handleStatelessRequest(client, request, reply);
                 return;
             }
 
@@ -187,12 +199,12 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
                             endSessionActivity(sessionIdForServer, sessionForServer);
                         },
                     });
-                    transport = new StreamableHTTPServerTransport({
+                    const newTransport = new StreamableHTTPServerTransport({
                         sessionIdGenerator: () => randomUUID(),
                         onsessioninitialized: (id) => {
                             debug.session("Session initialized: %s", id);
                             console.error(`MCP session initialized: ${id}`);
-                            const session = { server: mcpServer, transport: transport!, activeRequests: 0 };
+                            const session = { server: mcpServer, transport: newTransport, activeRequests: 0 };
                             sessionIdForServer = id;
                             sessionForServer = session;
                             sessions.set(id, session);
@@ -203,13 +215,13 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
                             await expireSession(id);
                         },
                     });
+                    transport = newTransport;
 
-                    await mcpServer.connect(transport);
+                    await mcpServer.connect(newTransport);
                     debug.session("New transport created and connected");
                 }
 
-                await transport.handleRequest(request.raw, reply.raw, request.body);
-                debug.http("MCP request completed: %s %s", request.method, request.url);
+                await handleTransportRequest(transport, request, reply);
             } catch (error) {
                 completeRequest?.();
                 throw error;
@@ -221,13 +233,9 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
         });
     });
 
-    fastify.addHook("onClose", async () => {
-        await Promise.all([...sessions.keys()].map(expireSession));
-    });
+    fastify.addHook("onClose", () => Promise.all([...sessions.keys()].map(expireSession)));
 
-    fastify.get("/health", async () => {
-        return { status: "ok", service: "gocd-mcp" };
-    });
+    fastify.get("/health", () => ({ status: "ok", service: "gocd-mcp" }));
 
     return fastify;
 }
