@@ -2,7 +2,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { GoCDClient } from "@/client/gocd-client.js";
 import { allTools, handleToolCall } from "@/tools/index.js";
-import { getCurrentToken } from "@/index.js";
+import { getCurrentToken } from "@/request-context.js";
 import { formatJsonResponse } from "@/utils/responses.js";
 import { debug } from "@/utils/debug.js";
 import packageJson from "../package.json" with { type: "json" };
