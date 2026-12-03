@@ -367,6 +367,40 @@ describe("GocdClient API Endpoints", () => {
         });
     });
 
+    describe("Cancellation", () => {
+        it("should abort a bound client HTTP request without logging its token", async () => {
+            nock("https://gocd.example.com").get("/go/api/dashboard").delay(100).reply(200, { pipeline_groups: [] });
+            const controller = new AbortController();
+            const boundClient = client.withToken("test-token", controller.signal);
+            const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+            try {
+                const request = boundClient.listPipelines();
+                controller.abort();
+
+                await expect(request).rejects.toMatchObject({ name: "AbortError" });
+                const output = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
+                expect(output).not.toContain("Bearer test-token");
+            } finally {
+                stderr.mockRestore();
+            }
+        });
+
+        it("should keep the signal in place when optional arguments are omitted", async () => {
+            nock("https://gocd.example.com")
+                .get("/go/api/pipelines/build-pipeline/history")
+                .delay(100)
+                .reply(200, { pipelines: [] });
+            const controller = new AbortController();
+            const boundClient = client.withToken("test-token", controller.signal);
+
+            const request = boundClient.getPipelineHistory("build-pipeline");
+            controller.abort();
+
+            await expect(request).rejects.toMatchObject({ name: "AbortError" });
+        });
+    });
+
     describe("Error Handling", () => {
         it("should throw GocdApiError for 401 unauthorized", async () => {
             nock("https://gocd.example.com")
