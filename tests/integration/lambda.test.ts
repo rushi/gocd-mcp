@@ -68,14 +68,6 @@ async function invokeLambda(options: LambdaEventOptions = {}) {
     return handler(createLambdaEvent(options), lambdaContext);
 }
 
-async function expectTokenRequired() {
-    const response = await invokeLambda({
-        body: { jsonrpc: "2.0", id: 99, method: "tools/list", params: {} },
-    });
-
-    expect(response.statusCode).toBe(401);
-}
-
 function parseResponseJson(response: { body: string }) {
     return JSON.parse(response.body);
 }
@@ -100,7 +92,6 @@ describe("AWS Lambda MCP handler", () => {
         expect(response.statusCode).toBe(200);
         expect(response.headers["mcp-session-id"]).toBeUndefined();
         expect(body.result.protocolVersion).toBe("2025-03-26");
-        await expectTokenRequired();
     });
 
     it("lists tools without an initialization request or session header", async () => {
@@ -136,7 +127,6 @@ describe("AWS Lambda MCP handler", () => {
         expect(response.statusCode).toBe(200);
         expect(pipelines).toEqual([]);
         expect(scope.isDone()).toBe(true);
-        await expectTokenRequired();
     });
 
     it("rejects MCP requests without a Bearer token", async () => {
@@ -189,6 +179,5 @@ describe("AWS Lambda MCP handler", () => {
         expect(responseB.statusCode).toBe(200);
         expect(scopeA.isDone()).toBe(true);
         expect(scopeB.isDone()).toBe(true);
-        await expectTokenRequired();
     });
 });

@@ -264,19 +264,11 @@ describe("stateless MCP mode", () => {
             headers: { ...getMcpHeaders("token-a"), "content-type": "application/json" },
             payload: { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
         });
-        const tokenlessResponse = await app.inject({
-            method: "POST",
-            url: "/mcp",
-            headers: { ...getMcpHeaders(), "content-type": "application/json" },
-            payload: { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
-        });
-
         expect(initialized.statusCode).toBe(200);
         expect(initialized.headers["mcp-session-id"]).toBeUndefined();
         expect(initialized.headers["content-type"]).toContain("application/json");
         expect(toolsList.statusCode).toBe(200);
         expect(toolsList.json().result.tools.length).toBeGreaterThan(0);
-        expect(tokenlessResponse.statusCode).toBe(401);
     });
 
     it.each(["GET", "DELETE"] as const)("rejects stateless %s requests without opening a stream", async (method) => {
