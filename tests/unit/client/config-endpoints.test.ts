@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import nock from "nock";
-import { GoCDClient } from "@/client/gocd-client.js";
+import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 
 const BASE = "https://gocd.example.com";
 const LINKS = { _links: { self: { href: `${BASE}/go/api/x` } } };
@@ -19,9 +19,11 @@ const mockConfirmedPost = (path: string, body?: { jobs: string[] }) => {
 
 describe("GoCDClient stage, material, agent, group, and artifact endpoints", () => {
     let client: GoCDClient;
+    let bound: BoundGoCDClient;
 
     beforeEach(() => {
         client = new GoCDClient({ serverUrl: BASE, rejectUnauthorized: true });
+        bound = client.withToken(TOKEN);
     });
 
     describe("getStageHistory()", () => {
@@ -37,7 +39,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                     stages: [stage],
                 });
 
-            const history = await client.getStageHistory(TOKEN, "my pipe", "test", 20, 100);
+            const history = await bound.getStageHistory("my pipe", "test", 20, 100);
 
             expect(history).toEqual({ stages: [stage], nextCursor: 80, previousCursor: 99 });
         });
@@ -45,7 +47,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
         it("leaves cursors undefined on the last page", async () => {
             nock(BASE).get("/go/api/stages/p/s/history").reply(200, { _links: {}, stages: [] });
 
-            const history = await client.getStageHistory(TOKEN, "p", "s");
+            const history = await bound.getStageHistory("p", "s");
 
             expect(history).toEqual({ stages: [], nextCursor: undefined, previousCursor: undefined });
         });
@@ -55,7 +57,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
         it("posts run-failed-jobs with v3 and the confirm header", async () => {
             mockConfirmedPost("/go/api/stages/p/4/s/2/run-failed-jobs").reply(202, RERUN_ACCEPTED);
 
-            const result = await client.runFailedJobs(TOKEN, "p", 4, "s", 2);
+            const result = await bound.runFailedJobs("p", 4, "s", 2);
 
             expect(result).toEqual({ success: true });
         });
@@ -64,7 +66,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
             const body = { jobs: ["a", "b"] };
             mockConfirmedPost("/go/api/stages/p/4/s/2/run-selected-jobs", body).reply(202, RERUN_ACCEPTED);
 
-            const result = await client.runSelectedJobs(TOKEN, "p", 4, "s", 2, ["a", "b"]);
+            const result = await bound.runSelectedJobs("p", 4, "s", 2, ["a", "b"]);
 
             expect(result).toEqual({ success: true });
         });
@@ -78,7 +80,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 changes: [{ material: { ...LINKS, type: "git" } }],
             });
 
-            const comparison = await client.comparePipelineInstances(TOKEN, "p", 3, 5);
+            const comparison = await bound.comparePipelineInstances("p", 3, 5);
 
             expect(comparison).toEqual({ pipeline_name: "p", changes: [{ material: { type: "git" } }] });
         });
@@ -86,7 +88,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
         it("fetches pipeline config with v11", async () => {
             mockGet("/go/api/admin/pipelines/p", "v11").reply(200, { ...LINKS, name: "p", stages: [] });
 
-            const pipelineConfig = await client.getPipelineConfig(TOKEN, "p");
+            const pipelineConfig = await bound.getPipelineConfig("p");
 
             expect(pipelineConfig).toEqual({ name: "p", stages: [] });
         });
@@ -100,7 +102,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 },
             });
 
-            const groups = await client.listPipelineGroups(TOKEN);
+            const groups = await bound.listPipelineGroups();
 
             expect(groups).toEqual([{ name: "g", pipelines: ["p"], authorization }]);
         });
@@ -113,20 +115,35 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 pipelines: [],
             });
 
-            const group = await client.getPipelineGroup(TOKEN, "my group");
+            const group = await bound.getPipelineGroup("my group");
 
             expect(group).toEqual({ name: "my group", pipelines: [], authorization: {} });
         });
     });
 
     describe("material endpoints", () => {
-        it("lists materials from _embedded with v2", async () => {
-            const material = { type: "git", fingerprint: "abc", attributes: { url: "https://github.com/x/y" } };
-            mockGet("/go/api/config/materials", "v2").reply(200, { ...LINKS, _embedded: { materials: [material] } });
+        it("summarizes git and dependency materials with v2", async () => {
+            const git = {
+                type: "git",
+                fingerprint: "abc",
+                attributes: { url: "https://github.com/x/y", branch: "main", name: null, shallow_clone: true },
+            };
+            const dependency = {
+                type: "dependency",
+                fingerprint: "def",
+                attributes: { pipeline: "up", stage: "build", name: "up_material", auto_update: true },
+            };
+            mockGet("/go/api/config/materials", "v2").reply(200, {
+                ...LINKS,
+                _embedded: { materials: [git, dependency] },
+            });
 
-            const materials = await client.listMaterials(TOKEN);
+            const materials = await bound.listMaterials();
 
-            expect(materials).toEqual([material]);
+            expect(materials).toEqual([
+                { type: "git", fingerprint: "abc", url: "https://github.com/x/y", branch: "main" },
+                { type: "dependency", fingerprint: "def", name: "up_material", pipeline: "up", stage: "build" },
+            ]);
         });
 
         it("returns modifications and pagination", async () => {
@@ -137,7 +154,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 _embedded: { modifications: [modification], pagination },
             });
 
-            const result = await client.getMaterialModifications(TOKEN, "abc");
+            const result = await bound.getMaterialModifications("abc");
 
             expect(result).toEqual({ modifications: [modification], pagination });
         });
@@ -166,7 +183,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 },
             });
 
-            const agents = await client.listAgents(TOKEN);
+            const agents = await bound.listAgents();
 
             expect(agents).toEqual([
                 {
@@ -189,7 +206,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
         it("fetches one agent with v7 and drops _links", async () => {
             mockGet("/go/api/agents/u1", "v7").reply(200, { ...LINKS, uuid: "u1" });
 
-            const agent = await client.getAgent(TOKEN, "u1");
+            const agent = await bound.getAgent("u1");
 
             expect(agent).toEqual({ uuid: "u1" });
         });
@@ -201,7 +218,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 .reply(200, { ...LINKS, uuid: "u1", jobs: [{ job_name: "j" }], pagination });
 
             const options = { offset: 10, pageSize: 10, sortColumn: "result", sortOrder: "ASC" } as const;
-            const history = await client.getAgentJobRunHistory(TOKEN, "u1", options);
+            const history = await bound.getAgentJobRunHistory("u1", options);
 
             expect(history).toEqual({ jobs: [{ job_name: "j" }], pagination });
         });
@@ -214,7 +231,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 _embedded: { artifact_stores: [{ ...LINKS, id: "s3", plugin_id: "p" }] },
             });
 
-            const stores = await client.listArtifactStores(TOKEN);
+            const stores = await bound.listArtifactStores();
 
             expect(stores).toEqual([{ id: "s3", plugin_id: "p" }]);
         });
@@ -222,7 +239,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
         it("fetches one artifact store", async () => {
             mockGet("/go/api/admin/artifact_stores/s3", "v1").reply(200, { ...LINKS, id: "s3" });
 
-            const store = await client.getArtifactStore(TOKEN, "s3");
+            const store = await bound.getArtifactStore("s3");
 
             expect(store).toEqual({ id: "s3" });
         });
@@ -235,7 +252,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 purge_settings: purgeSettings,
             });
 
-            const artifactConfig = await client.getArtifactConfig(TOKEN);
+            const artifactConfig = await bound.getArtifactConfig();
 
             expect(artifactConfig).toEqual({ artifacts_dir: "artifacts", purge_settings: purgeSettings });
         });

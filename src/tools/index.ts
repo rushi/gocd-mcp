@@ -1,6 +1,9 @@
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { omit } from "lodash-es";
+import { z } from "zod";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 import { formatUnknownToolError, ToolResult } from "@/utils/responses.js";
+import { ToolDefinition } from "./tool-definition.js";
 import { debug } from "@/utils/debug.js";
 import { pipelineTools, handlePipelineTool } from "./pipelines.js";
 import { stageTools, handleStageTool } from "./stages.js";
@@ -11,7 +14,7 @@ import { artifactTools, handleArtifactTool } from "./artifacts.js";
 
 interface ToolArea {
     area: string;
-    tools: Tool[];
+    tools: ToolDefinition[];
     handle: (client: BoundGoCDClient, toolName: string, args: Record<string, unknown>) => Promise<ToolResult>;
 }
 
@@ -24,7 +27,13 @@ const toolAreas: ToolArea[] = [
     { area: "artifact", tools: artifactTools, handle: handleArtifactTool },
 ];
 
-export const allTools = toolAreas.flatMap(({ tools }) => tools);
+/** The Zod schema that parses a tool's arguments is also the JSON Schema clients see, so the two cannot drift. */
+function buildMcpTool({ name, description, schema }: ToolDefinition): Tool {
+    const inputSchema = omit(z.toJSONSchema(schema), "$schema") as Tool["inputSchema"];
+    return { name, description, inputSchema };
+}
+
+export const allTools = toolAreas.flatMap(({ tools }) => tools.map(buildMcpTool));
 
 export async function handleToolCall(
     client: GoCDClient,

@@ -205,11 +205,22 @@ export interface PipelineGroupSummary {
 }
 
 // Material Types (Accept v2)
+/** Fields a material summary reads. SCM materials set url and branch, dependency materials set pipeline and stage. */
+export interface MaterialAttributes {
+    name?: string | null;
+    url?: string;
+    branch?: string;
+    pipeline?: string;
+    stage?: string;
+}
+
 export interface MaterialConfig {
     type: string;
     fingerprint: string;
-    attributes: GocdDocument;
+    attributes: MaterialAttributes;
 }
+
+export type MaterialSummary = Omit<MaterialConfig, "attributes"> & Omit<MaterialAttributes, "name"> & { name?: string };
 
 export interface MaterialsResponse {
     _embedded: { materials: MaterialConfig[] };

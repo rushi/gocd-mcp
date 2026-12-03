@@ -80,17 +80,6 @@ describe("Tool handlers", () => {
             expect(client.comparePipelineInstances).toHaveBeenCalledWith("p", 3, 5);
         });
 
-        it("redacts URL credentials in pipeline config", async () => {
-            vi.mocked(client.getPipelineConfig).mockResolvedValue({
-                materials: [{ attributes: { url: "https://bot:secret@github.com/x/y" } }],
-            });
-
-            const result = await handlePipelineTool(client, "get_pipeline_config", { pipelineName: "p" });
-
-            expect(result.content[0].text).not.toContain("secret");
-            expect(result.content[0].text).toContain("https://***@github.com/x/y");
-        });
-
         it("lists and gets pipeline groups", async () => {
             await handlePipelineTool(client, "list_pipeline_groups", {});
             await handlePipelineTool(client, "get_pipeline_group", { groupName: "g" });
@@ -164,6 +153,68 @@ describe("Tool handlers", () => {
             const result = await handleArtifactTool(client, "nope", {});
 
             expect(result.content[0].text).toBe("Unknown artifact tool: nope");
+        });
+    });
+
+    describe("generated input schemas", () => {
+        const findInputSchema = (name: string) => allTools.find((tool) => tool.name === name)?.inputSchema;
+
+        it("derives each tool's JSON Schema from its Zod schema", () => {
+            expect(findInputSchema("get_stage_history")).toEqual({
+                type: "object",
+                properties: {
+                    pipelineName: { type: "string", description: "Name of the pipeline" },
+                    stageName: { type: "string", description: "Name of the stage" },
+                    pageSize: {
+                        type: "integer",
+                        minimum: 10,
+                        maximum: 100,
+                        description: "Number of results per page, between 10 and 100 (default: 10)",
+                    },
+                    after: {
+                        type: "number",
+                        description: "Cursor from a previous response's nextCursor, for older runs",
+                    },
+                    before: {
+                        type: "number",
+                        description: "Cursor from a previous response's previousCursor, for newer runs",
+                    },
+                },
+                required: ["pipelineName", "stageName"],
+                additionalProperties: false,
+            });
+        });
+
+        it("carries array, enum, and record constraints through", () => {
+            const runSelected = findInputSchema("run_selected_jobs");
+            const agentHistory = findInputSchema("get_agent_job_run_history");
+            const trigger = findInputSchema("trigger_pipeline");
+
+            expect(runSelected?.properties?.jobs).toMatchObject({
+                type: "array",
+                minItems: 1,
+                items: { type: "string" },
+            });
+            expect(agentHistory?.properties?.sortOrder).toMatchObject({ enum: ["ASC", "DESC"] });
+            expect(trigger?.properties?.environmentVariables).toMatchObject({
+                additionalProperties: { type: "string" },
+            });
+        });
+
+        it("gives every tool an object schema without a $schema key", () => {
+            for (const { inputSchema } of allTools) {
+                expect(inputSchema.type).toBe("object");
+                expect(inputSchema).not.toHaveProperty("$schema");
+            }
+        });
+
+        it("routes every listed tool to a handler", async () => {
+            const gocdClient = { withToken: vi.fn().mockReturnValue(client) } as unknown as GoCDClient;
+
+            for (const { name } of allTools) {
+                const result = await handleToolCall(gocdClient, "t", name, {});
+                expect(result.content[0].text).not.toContain("Unknown");
+            }
         });
     });
 

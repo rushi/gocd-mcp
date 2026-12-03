@@ -1,4 +1,3 @@
-import { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { BoundGoCDClient } from "@/client/gocd-client.js";
 import { JUnitTestResults } from "@/client/types.js";
 import {
@@ -8,6 +7,7 @@ import {
     GocdApiError,
     ToolResult,
 } from "@/utils/responses.js";
+import { ToolDefinition } from "./tool-definition.js";
 import { parseGocdUrl } from "@/utils/url-parser.js";
 import { debug } from "@/utils/debug.js";
 import { z } from "zod";
@@ -49,140 +49,54 @@ export const parseGocdUrlSchema = z.object({
 
 export const analyzeJobFailuresSchema = jobRunSchema;
 
-export const jobTools: Tool[] = [
+export const jobTools: ToolDefinition[] = [
     {
         name: "parse_gocd_url",
         description:
             "Parse a GoCD URL to extract pipeline, stage, and job information. Use this FIRST when the user provides a GoCD URL (e.g., from their browser) before calling other tools. Supports job detail URLs, stage URLs, and pipeline URLs.",
-        inputSchema: {
-            type: "object" as const,
-            properties: {
-                url: {
-                    type: "string",
-                    description: "GoCD URL for a job, stage, or pipeline (e.g., from the browser)",
-                },
-            },
-            required: ["url"],
-        },
+        schema: parseGocdUrlSchema,
     },
     {
         name: "analyze_job_failures",
         description:
             "Comprehensive analysis of all failures and errors for a job. Use this when asked to 'get errors', 'analyze failures', 'what went wrong', 'why did this fail', or 'show me the problems'. Automatically finds JUnit test reports and extracts test failures with error messages and stack traces, plus checks console logs for build errors. This is the recommended tool for failure analysis.",
-        inputSchema: {
-            type: "object" as const,
-            properties: {
-                pipelineName: { type: "string", description: "Name of the pipeline" },
-                pipelineCounter: { type: "number", description: "Pipeline run counter" },
-                stageName: { type: "string", description: "Name of the stage" },
-                stageCounter: { type: "number", description: "Stage run counter" },
-                jobName: { type: "string", description: "Name of the job" },
-            },
-            required: ["pipelineName", "pipelineCounter", "stageName", "stageCounter", "jobName"],
-        },
+        schema: analyzeJobFailuresSchema,
     },
     {
         name: "get_job_history",
         description:
             "Get the execution history of a specific job across multiple pipeline runs. Use this to see historical trends, past runs, or to find a specific job instance.",
-        inputSchema: {
-            type: "object" as const,
-            properties: {
-                pipelineName: { type: "string", description: "Name of the pipeline" },
-                stageName: { type: "string", description: "Name of the stage" },
-                jobName: { type: "string", description: "Name of the job" },
-                pageSize: { type: "number", description: "Number of results per page (default: 10)" },
-            },
-            required: ["pipelineName", "stageName", "jobName"],
-        },
+        schema: getJobHistorySchema,
     },
     {
         name: "get_job_instance",
         description:
             "Get details of a specific job run including state (Scheduled, Building, Completed), result (Passed, Failed, Cancelled), agent information, and timestamps. Use this to check job status or get basic job information without downloading logs or artifacts.",
-        inputSchema: {
-            type: "object" as const,
-            properties: {
-                pipelineName: { type: "string", description: "Name of the pipeline" },
-                pipelineCounter: { type: "number", description: "Pipeline run counter" },
-                stageName: { type: "string", description: "Name of the stage" },
-                stageCounter: { type: "number", description: "Stage run counter" },
-                jobName: { type: "string", description: "Name of the job" },
-            },
-            required: ["pipelineName", "pipelineCounter", "stageName", "stageCounter", "jobName"],
-        },
+        schema: getJobInstanceSchema,
     },
     {
         name: "get_job_console",
         description:
             "Get the complete console log output for a specific job run. Use this to see build logs, compilation errors, runtime errors, stack traces, or any output written to stdout/stderr during job execution. Essential for debugging build failures and understanding what happened during execution.",
-        inputSchema: {
-            type: "object" as const,
-            properties: {
-                pipelineName: { type: "string", description: "Name of the pipeline" },
-                pipelineCounter: { type: "number", description: "Pipeline run counter" },
-                stageName: { type: "string", description: "Name of the stage" },
-                stageCounter: { type: "number", description: "Stage run counter" },
-                jobName: { type: "string", description: "Name of the job" },
-            },
-            required: ["pipelineName", "pipelineCounter", "stageName", "stageCounter", "jobName"],
-        },
+        schema: getJobConsoleSchema,
     },
     {
         name: "list_job_artifacts",
         description:
             "List all artifacts (files and folders) produced by a job, including test reports (JUnit XML), coverage reports, build outputs, and logs. Use this to discover what files are available before downloading specific artifacts. Essential first step when looking for test results or build artifacts.",
-        inputSchema: {
-            type: "object" as const,
-            properties: {
-                pipelineName: { type: "string", description: "Name of the pipeline" },
-                pipelineCounter: { type: "number", description: "Pipeline run counter" },
-                stageName: { type: "string", description: "Name of the stage" },
-                stageCounter: { type: "number", description: "Stage run counter" },
-                jobName: { type: "string", description: "Name of the job" },
-            },
-            required: ["pipelineName", "pipelineCounter", "stageName", "stageCounter", "jobName"],
-        },
+        schema: listJobArtifactsSchema,
     },
     {
         name: "get_job_artifact",
         description:
             "Download and read a specific artifact file from a job. Use this to retrieve specific files like test reports, coverage data, configuration files, or any other build artifact when you know the exact path. For test reports, consider using parse_junit_xml instead for structured output.",
-        inputSchema: {
-            type: "object" as const,
-            properties: {
-                pipelineName: { type: "string", description: "Name of the pipeline" },
-                pipelineCounter: { type: "number", description: "Pipeline run counter" },
-                stageName: { type: "string", description: "Name of the stage" },
-                stageCounter: { type: "number", description: "Stage run counter" },
-                jobName: { type: "string", description: "Name of the job" },
-                artifactPath: {
-                    type: "string",
-                    description: "Path to the artifact file (e.g., 'test-results/junit.xml')",
-                },
-            },
-            required: ["pipelineName", "pipelineCounter", "stageName", "stageCounter", "jobName", "artifactPath"],
-        },
+        schema: getJobArtifactSchema,
     },
     {
         name: "parse_junit_xml",
         description:
             "Parse a JUnit XML test report to extract structured test results, failures, and errors. Use this when analyzing test failures, understanding which tests failed, or getting detailed error messages and stack traces from test runs. Returns comprehensive test data including test names, failure messages, and stack traces in a structured format. Prefer this over get_job_artifact for test reports.",
-        inputSchema: {
-            type: "object" as const,
-            properties: {
-                pipelineName: { type: "string", description: "Name of the pipeline" },
-                pipelineCounter: { type: "number", description: "Pipeline run counter" },
-                stageName: { type: "string", description: "Name of the stage" },
-                stageCounter: { type: "number", description: "Stage run counter" },
-                jobName: { type: "string", description: "Name of the job" },
-                junitPath: {
-                    type: "string",
-                    description: "Path to the JUnit XML file (e.g., 'test-results/junit.xml' or 'reports/TEST-*.xml')",
-                },
-            },
-            required: ["pipelineName", "pipelineCounter", "stageName", "stageCounter", "jobName", "junitPath"],
-        },
+        schema: parseJUnitXmlSchema,
     },
 ];
 

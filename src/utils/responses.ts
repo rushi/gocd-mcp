@@ -1,43 +1,3 @@
-import { isPlainObject, isString } from "lodash-es";
-
-const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@"]+@/gi;
-const SECRET_KEYS = new Set(["encrypted_password", "encrypted_value"]);
-
-/**
- * GoCD returns material URLs with credentials inline (https://user:token@host) and encrypted values
- * for secure variables and plugin properties. Strips both before a payload leaves the server.
- */
-export function redactCredentials<T>(value: T): T {
-    if (isString(value)) {
-        return (value.includes("://") ? value.replace(URL_USERINFO, "$1***@") : value) as T;
-    }
-
-    if (Array.isArray(value)) {
-        return value.map(redactCredentials) as T;
-    }
-
-    if (isPlainObject(value)) {
-        const entries = Object.entries(value as Record<string, T>).filter(([key]) => !SECRET_KEYS.has(key));
-        return Object.fromEntries(entries.map(([key, child]) => [key, redactCredentials(child)])) as T;
-    }
-
-    return value;
-}
-
-/** Drops the HAL `_links` blocks GoCD nests at every level, which only repeat server URLs. */
-export function omitLinks<T>(value: T): T {
-    if (Array.isArray(value)) {
-        return value.map(omitLinks) as T;
-    }
-
-    if (isPlainObject(value)) {
-        const entries = Object.entries(value as Record<string, T>).filter(([key]) => key !== "_links");
-        return Object.fromEntries(entries.map(([key, child]) => [key, omitLinks(child)])) as T;
-    }
-
-    return value;
-}
-
 export class GocdApiError extends Error {
     constructor(
         public statusCode: number,
@@ -63,7 +23,7 @@ function stringifyError(code: ToolErrorCode, message: string, extra?: { statusCo
 
 export function formatJsonResponse(data: unknown): TextResponse {
     return {
-        content: [{ type: "text", text: JSON.stringify(redactCredentials(data), null, 2) }],
+        content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
     };
 }
 

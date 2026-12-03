@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import nock from "nock";
-import { GoCDClient } from "@/client/gocd-client.js";
+import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 import { Config } from "@/config.js";
 import { GocdApiError } from "@/utils/responses.js";
 import pipelineStatus from "../../fixtures/pipelines/pipeline-status.json";
@@ -14,8 +14,11 @@ describe("GocdClient API Endpoints", () => {
 
     let client: GoCDClient;
 
+    let bound: BoundGoCDClient;
+
     beforeEach(() => {
         client = new GoCDClient(config);
+        bound = client.withToken("test-token");
         nock.cleanAll();
     });
 
@@ -27,7 +30,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Authorization", "Bearer test-token")
                 .reply(200, pipelineStatus);
 
-            const status = await client.getPipelineStatus("test-token", "build-pipeline");
+            const status = await bound.getPipelineStatus("build-pipeline");
 
             expect(status).toEqual(pipelineStatus);
         });
@@ -38,7 +41,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, pipelineStatus);
 
-            const status = await client.getPipelineStatus("test-token", "my pipeline / test");
+            const status = await bound.getPipelineStatus("my pipeline / test");
 
             expect(status).toEqual(pipelineStatus);
         });
@@ -51,7 +54,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, pipelineHistory);
 
-            const history = await client.getPipelineHistory("test-token", "build-pipeline");
+            const history = await bound.getPipelineHistory("build-pipeline");
 
             expect(history).toEqual(pipelineHistory);
         });
@@ -63,7 +66,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, pipelineHistory);
 
-            const history = await client.getPipelineHistory("test-token", "build-pipeline", 10, 5);
+            const history = await bound.getPipelineHistory("build-pipeline", 10, 5);
 
             expect(history).toEqual(pipelineHistory);
         });
@@ -75,7 +78,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, pipelineHistory);
 
-            const history = await client.getPipelineHistory("test-token", "build-pipeline", 20);
+            const history = await bound.getPipelineHistory("build-pipeline", 20);
 
             expect(history).toEqual(pipelineHistory);
         });
@@ -106,7 +109,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, instance);
 
-            const result = await client.getPipelineInstance("test-token", "build-pipeline", 42);
+            const result = await bound.getPipelineInstance("build-pipeline", 42);
 
             expect(result).toEqual(instance);
         });
@@ -119,7 +122,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(202);
 
-            const result = await client.triggerPipeline("test-token", "build-pipeline");
+            const result = await bound.triggerPipeline("build-pipeline");
 
             expect(result).toEqual({ success: true });
         });
@@ -136,7 +139,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(202);
 
-            const result = await client.triggerPipeline("test-token", "build-pipeline", {
+            const result = await bound.triggerPipeline("build-pipeline", {
                 environmentVariables: {
                     ENV_VAR_1: "value1",
                     ENV_VAR_2: "value2",
@@ -155,7 +158,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(202);
 
-            const result = await client.triggerPipeline("test-token", "build-pipeline", {
+            const result = await bound.triggerPipeline("build-pipeline", {
                 updateMaterials: false,
             });
 
@@ -172,7 +175,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(202);
 
-            const result = await client.triggerPipeline("test-token", "build-pipeline", {
+            const result = await bound.triggerPipeline("build-pipeline", {
                 environmentVariables: { KEY: "val" },
                 updateMaterials: true,
             });
@@ -189,7 +192,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("X-GoCD-Confirm", "true")
                 .reply(200);
 
-            const result = await client.pausePipeline("test-token", "build-pipeline");
+            const result = await bound.pausePipeline("build-pipeline");
 
             expect(result).toEqual({ success: true });
         });
@@ -203,7 +206,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("X-GoCD-Confirm", "true")
                 .reply(200);
 
-            const result = await client.pausePipeline("test-token", "build-pipeline", "Maintenance window");
+            const result = await bound.pausePipeline("build-pipeline", "Maintenance window");
 
             expect(result).toEqual({ success: true });
         });
@@ -214,7 +217,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("X-GoCD-Confirm", "true")
                 .reply(200);
 
-            const result = await client.pausePipeline("test-token", "build-pipeline");
+            const result = await bound.pausePipeline("build-pipeline");
 
             expect(result).toEqual({ success: true });
         });
@@ -228,7 +231,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("X-GoCD-Confirm", "true")
                 .reply(200);
 
-            const result = await client.unpausePipeline("test-token", "build-pipeline");
+            const result = await bound.unpausePipeline("build-pipeline");
 
             expect(result).toEqual({ success: true });
         });
@@ -255,7 +258,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v3+json")
                 .reply(200, stage);
 
-            const result = await client.getStageInstance("test-token", "build-pipeline", 10, "build", 1);
+            const result = await bound.getStageInstance("build-pipeline", 10, "build", 1);
 
             expect(result).toEqual(stage);
         });
@@ -266,7 +269,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v3+json")
                 .reply(200, {});
 
-            await client.getStageInstance("test-token", "my pipeline", 10, "my stage", 1);
+            await bound.getStageInstance("my pipeline", 10, "my stage", 1);
 
             expect(nock.isDone()).toBe(true);
         });
@@ -279,7 +282,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v2+json")
                 .reply(202);
 
-            const result = await client.triggerStage("test-token", "build-pipeline", 10, "build");
+            const result = await bound.triggerStage("build-pipeline", 10, "build");
 
             expect(result).toEqual({ success: true });
         });
@@ -293,7 +296,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("X-GoCD-Confirm", "true")
                 .reply(200);
 
-            const result = await client.cancelStage("test-token", "build-pipeline", 10, "build", 1);
+            const result = await bound.cancelStage("build-pipeline", 10, "build", 1);
 
             expect(result).toEqual({ success: true });
         });
@@ -315,7 +318,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, jobHistory);
 
-            const result = await client.getJobHistory("test-token", "build-pipeline", "build", "test-job");
+            const result = await bound.getJobHistory("build-pipeline", "build", "test-job");
 
             expect(result).toEqual(jobHistory);
         });
@@ -327,7 +330,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, { jobs: [], pagination: { offset: 0, total: 0, pageSize: 20 } });
 
-            const result = await client.getJobHistory("test-token", "build-pipeline", "build", "test-job", 20);
+            const result = await bound.getJobHistory("build-pipeline", "build", "test-job", 20);
 
             expect(result.pagination.pageSize).toBe(20);
         });
@@ -350,7 +353,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, job);
 
-            const result = await client.getJobInstance("test-token", "build-pipeline", 10, "build", 1, "test-job");
+            const result = await bound.getJobInstance("build-pipeline", 10, "build", 1, "test-job");
 
             expect(result).toEqual(job);
         });
@@ -361,7 +364,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
                 .reply(200, {});
 
-            await client.getJobInstance("test-token", "my pipeline", 10, "my stage", 1, "my job");
+            await bound.getJobInstance("my pipeline", 10, "my stage", 1, "my job");
 
             expect(nock.isDone()).toBe(true);
         });
@@ -373,9 +376,7 @@ describe("GocdClient API Endpoints", () => {
                 .get("/go/files/build-pipeline/10/build/1/test-job/cruise-output/console.log")
                 .reply(401, { message: "Invalid Personal Access Token." });
 
-            const error = await client
-                .getJobConsoleLog("test-token", "build-pipeline", 10, "build", 1, "test-job")
-                .catch((e) => e);
+            const error = await bound.getJobConsoleLog("build-pipeline", 10, "build", 1, "test-job").catch((e) => e);
 
             expect(error).toBeInstanceOf(GocdApiError);
             expect(error.statusCode).toBe(401);
@@ -386,9 +387,7 @@ describe("GocdClient API Endpoints", () => {
                 .get("/go/files/build-pipeline/10/build/1/test-job.json")
                 .reply(403, { message: "Forbidden" });
 
-            const error = await client
-                .listJobArtifacts("test-token", "build-pipeline", 10, "build", 1, "test-job")
-                .catch((e) => e);
+            const error = await bound.listJobArtifacts("build-pipeline", 10, "build", 1, "test-job").catch((e) => e);
 
             expect(error).toBeInstanceOf(GocdApiError);
             expect(error.statusCode).toBe(403);
@@ -399,8 +398,8 @@ describe("GocdClient API Endpoints", () => {
                 .get("/go/files/build-pipeline/10/build/1/test-job/test-results/junit.xml")
                 .reply(404, { message: "Not found" });
 
-            const error = await client
-                .getJobArtifact("test-token", "build-pipeline", 10, "build", 1, "test-job", "test-results/junit.xml")
+            const error = await bound
+                .getJobArtifact("build-pipeline", 10, "build", 1, "test-job", "test-results/junit.xml")
                 .catch((e) => e);
 
             expect(error).toBeInstanceOf(GocdApiError);
@@ -449,7 +448,7 @@ describe("GocdClient API Endpoints", () => {
                 .times(3)
                 .reply(401, { message: "Unauthorized" });
 
-            const error = await client.getPipelineStatus("test-token", "build-pipeline").catch((e) => e);
+            const error = await bound.getPipelineStatus("build-pipeline").catch((e) => e);
             expect(error).toBeInstanceOf(GocdApiError);
             expect(error.message).toContain("401");
         });
@@ -460,7 +459,7 @@ describe("GocdClient API Endpoints", () => {
                 .times(3)
                 .reply(403, { message: "Forbidden" });
 
-            const error = await client.getPipelineStatus("test-token", "build-pipeline").catch((e) => e);
+            const error = await bound.getPipelineStatus("build-pipeline").catch((e) => e);
             expect(error).toBeInstanceOf(GocdApiError);
             expect(error.message).toContain("403");
         });
@@ -471,7 +470,7 @@ describe("GocdClient API Endpoints", () => {
                 .times(3)
                 .reply(404, { message: "Pipeline not found" });
 
-            const error = await client.getPipelineStatus("test-token", "nonexistent").catch((e) => e);
+            const error = await bound.getPipelineStatus("nonexistent").catch((e) => e);
             expect(error).toBeInstanceOf(GocdApiError);
             expect(error.message).toContain("404");
         });
@@ -481,7 +480,7 @@ describe("GocdClient API Endpoints", () => {
                 .post("/go/api/pipelines/build-pipeline/schedule")
                 .reply(400, { message: "Invalid request" });
 
-            const error = await client.triggerPipeline("test-token", "build-pipeline").catch((e) => e);
+            const error = await bound.triggerPipeline("build-pipeline").catch((e) => e);
             expect(error).toBeInstanceOf(GocdApiError);
             expect(error.message).toContain("400");
         });
@@ -492,7 +491,7 @@ describe("GocdClient API Endpoints", () => {
                 .times(3)
                 .reply(500, { message: "Internal server error" });
 
-            const error = await client.getPipelineStatus("test-token", "build-pipeline").catch((e) => e);
+            const error = await bound.getPipelineStatus("build-pipeline").catch((e) => e);
             expect(error).toBeInstanceOf(GocdApiError);
             expect(error.message).toContain("500");
         });
@@ -500,7 +499,7 @@ describe("GocdClient API Endpoints", () => {
         it("should return success for 202 accepted with no body", async () => {
             nock("https://gocd.example.com").post("/go/api/pipelines/build-pipeline/schedule").reply(202);
 
-            const result = await client.triggerPipeline("test-token", "build-pipeline");
+            const result = await bound.triggerPipeline("build-pipeline");
 
             expect(result).toEqual({ success: true });
         });
@@ -511,7 +510,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("X-GoCD-Confirm", "true")
                 .reply(204);
 
-            const result = await client.unpausePipeline("test-token", "build-pipeline");
+            const result = await bound.unpausePipeline("build-pipeline");
 
             expect(result).toEqual({ success: true });
         });
@@ -522,7 +521,7 @@ describe("GocdClient API Endpoints", () => {
                 .matchHeader("X-GoCD-Confirm", "true")
                 .reply(200, {});
 
-            const result = await client.unpausePipeline("test-token", "build-pipeline");
+            const result = await bound.unpausePipeline("build-pipeline");
 
             expect(result).toEqual({ success: true });
         });

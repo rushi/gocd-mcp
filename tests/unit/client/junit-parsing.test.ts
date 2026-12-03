@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import nock from "nock";
-import { GoCDClient } from "@/client/gocd-client.js";
+import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 import { Config } from "@/config.js";
 
 const config = {
@@ -41,22 +41,16 @@ Failed asserting that false is true.
 
 describe("parseJUnitXml()", () => {
     let client: GoCDClient;
+    let bound: BoundGoCDClient;
 
     beforeEach(() => {
         client = new GoCDClient(config);
+        bound = client.withToken("test-token");
         nock.cleanAll();
     });
 
     const parse = () => {
-        return client.parseJUnitXml(
-            "test-token",
-            "build-pipeline",
-            10,
-            "functional",
-            1,
-            "php-command-2",
-            "testoutput/junit.xml",
-        );
+        return bound.parseJUnitXml("build-pipeline", 10, "functional", 1, "php-command-2", "testoutput/junit.xml");
     };
 
     it("finds test cases nested several suites deep", async () => {
