@@ -367,6 +367,47 @@ describe("GocdClient API Endpoints", () => {
         });
     });
 
+    describe("Artifact error handling", () => {
+        it("should preserve a console log 401 as GocdApiError", async () => {
+            nock("https://gocd.example.com")
+                .get("/go/files/build-pipeline/10/build/1/test-job/cruise-output/console.log")
+                .reply(401, { message: "Invalid Personal Access Token." });
+
+            const error = await client
+                .getJobConsoleLog("test-token", "build-pipeline", 10, "build", 1, "test-job")
+                .catch((e) => e);
+
+            expect(error).toBeInstanceOf(GocdApiError);
+            expect(error.statusCode).toBe(401);
+        });
+
+        it("should preserve an artifact listing 403 as GocdApiError", async () => {
+            nock("https://gocd.example.com")
+                .get("/go/files/build-pipeline/10/build/1/test-job.json")
+                .reply(403, { message: "Forbidden" });
+
+            const error = await client
+                .listJobArtifacts("test-token", "build-pipeline", 10, "build", 1, "test-job")
+                .catch((e) => e);
+
+            expect(error).toBeInstanceOf(GocdApiError);
+            expect(error.statusCode).toBe(403);
+        });
+
+        it("should preserve an artifact download 404 as GocdApiError", async () => {
+            nock("https://gocd.example.com")
+                .get("/go/files/build-pipeline/10/build/1/test-job/test-results/junit.xml")
+                .reply(404, { message: "Not found" });
+
+            const error = await client
+                .getJobArtifact("test-token", "build-pipeline", 10, "build", 1, "test-job", "test-results/junit.xml")
+                .catch((e) => e);
+
+            expect(error).toBeInstanceOf(GocdApiError);
+            expect(error.statusCode).toBe(404);
+        });
+    });
+
     describe("Cancellation", () => {
         it("should abort a bound client HTTP request without logging its token", async () => {
             nock("https://gocd.example.com").get("/go/api/dashboard").delay(100).reply(200, { pipeline_groups: [] });

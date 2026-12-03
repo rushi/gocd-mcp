@@ -33,6 +33,13 @@ const logger = pino(
     process.stderr,
 );
 
+function createGocdApiError(response: HTTPError["response"], path: string): GocdApiError {
+    const { body, statusCode, statusMessage } = response;
+    const responseBody = isString(body) ? body : JSON.stringify(body);
+
+    return new GocdApiError(statusCode, statusMessage || "Unknown error", path, responseBody);
+}
+
 /**
  * A token-bound client instance where all methods are pre-bound with a specific GoCD API token.
  * This type represents the return value of GoCDClient.withToken()
@@ -171,12 +178,7 @@ export class GoCDClient {
                     },
                     "API request failed",
                 );
-                throw new GocdApiError(
-                    response.statusCode,
-                    response.statusMessage || "Unknown error",
-                    normalizedPath,
-                    isString(response.body) ? response.body : JSON.stringify(response.body),
-                );
+                throw createGocdApiError(response, normalizedPath);
             }
 
             if (response.statusCode === 202 || response.statusCode === 204) {
@@ -198,12 +200,7 @@ export class GoCDClient {
                     },
                     "HTTP error occurred",
                 );
-                throw new GocdApiError(
-                    error.response.statusCode,
-                    error.response.statusMessage || "Unknown error",
-                    normalizedPath,
-                    error.response.body as string,
-                );
+                throw createGocdApiError(error.response, normalizedPath);
             }
 
             const message = error instanceof Error ? error.message : String(error);
@@ -408,12 +405,22 @@ export class GoCDClient {
     }
 
     private async getFile(token: string, path: string, signal?: AbortSignal): Promise<string> {
-        const response = await this.client.get(path, {
-            headers: { Authorization: `Bearer ${token}` },
-            prefixUrl: `${this.baseUrl}/go`,
-            signal,
-        });
-        return response.body;
+        try {
+            const response = await this.client.get(path, {
+                headers: { Authorization: `Bearer ${token}` },
+                prefixUrl: `${this.baseUrl}/go`,
+                responseType: "text",
+                signal,
+            });
+
+            return response.body;
+        } catch (error) {
+            if (error instanceof HTTPError) {
+                throw createGocdApiError(error.response, path);
+            }
+
+            throw error;
+        }
     }
 
     async getJobConsoleLog(
@@ -426,12 +433,7 @@ export class GoCDClient {
         signal?: AbortSignal,
     ): Promise<string> {
         const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}/cruise-output/console.log`;
-
-        try {
-            return this.getFile(token, path, signal);
-        } catch (error) {
-            throw new Error(`Failed to fetch console log: ${(error as Error).message}`);
-        }
+        return this.getFile(token, path, signal);
     }
 
     async listJobArtifacts(
@@ -444,13 +446,9 @@ export class GoCDClient {
         signal?: AbortSignal,
     ): Promise<ArtifactFile[]> {
         const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}.json`;
+        const body = await this.getFile(token, path, signal);
 
-        try {
-            const body = await this.getFile(token, path, signal);
-            return JSON.parse(body) as ArtifactFile[];
-        } catch (error) {
-            throw new Error(`Failed to list artifacts: ${(error as Error).message}`);
-        }
+        return JSON.parse(body) as ArtifactFile[];
     }
 
     async getJobArtifact(
@@ -464,12 +462,7 @@ export class GoCDClient {
         signal?: AbortSignal,
     ): Promise<string> {
         const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}/${artifactPath}`;
-
-        try {
-            return this.getFile(token, path, signal);
-        } catch (error) {
-            throw new Error(`Failed to fetch artifact: ${(error as Error).message}`);
-        }
+        return this.getFile(token, path, signal);
     }
 
     async parseJUnitXml(
