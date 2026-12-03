@@ -3,6 +3,8 @@ import { handleJobTool } from "@/tools/jobs.js";
 import { BoundGoCDClient } from "@/client/gocd-client.js";
 import { GocdApiError } from "@/utils/responses.js";
 
+const createMissingArtifactError = () => new GocdApiError(404, "Not Found", "files/job/artifact", "Not found");
+
 describe("Job Tools", () => {
     let mockBoundClient: BoundGoCDClient;
 
@@ -71,7 +73,7 @@ describe("Job Tools", () => {
         it("should keep only the tail of a console log too large to return", async () => {
             const mockConsoleLog = `${"old noise\n".repeat(5000)}Error: the failure is here`;
 
-            vi.mocked(mockBoundClient.parseJUnitXml).mockRejectedValue(new Error("No JUnit files"));
+            vi.mocked(mockBoundClient.parseJUnitXml).mockRejectedValue(createMissingArtifactError());
             vi.mocked(mockBoundClient.getJobConsoleLog).mockResolvedValue(mockConsoleLog);
 
             const result = await handleJobTool(mockBoundClient, "analyze_job_failures", {
@@ -313,8 +315,8 @@ describe("Job Tools", () => {
         });
 
         it("should handle job with no test failures or console errors", async () => {
-            vi.mocked(mockBoundClient.parseJUnitXml).mockRejectedValue(new Error("No JUnit files found"));
-            vi.mocked(mockBoundClient.getJobConsoleLog).mockRejectedValue(new Error("Console not available"));
+            vi.mocked(mockBoundClient.parseJUnitXml).mockRejectedValue(createMissingArtifactError());
+            vi.mocked(mockBoundClient.getJobConsoleLog).mockRejectedValue(createMissingArtifactError());
 
             const result = await handleJobTool(mockBoundClient, "analyze_job_failures", {
                 pipelineName: "build-pipeline",
@@ -355,7 +357,7 @@ describe("Job Tools", () => {
             };
 
             vi.mocked(mockBoundClient.parseJUnitXml).mockResolvedValue(mockJUnitResults);
-            vi.mocked(mockBoundClient.getJobConsoleLog).mockRejectedValue(new Error("Console not available"));
+            vi.mocked(mockBoundClient.getJobConsoleLog).mockRejectedValue(createMissingArtifactError());
 
             const result = await handleJobTool(mockBoundClient, "analyze_job_failures", {
                 pipelineName: "build-pipeline",
@@ -378,7 +380,7 @@ describe("Job Tools", () => {
         it("should handle job with only console errors", async () => {
             const mockConsoleLog = "Error: Compilation failed";
 
-            vi.mocked(mockBoundClient.parseJUnitXml).mockRejectedValue(new Error("No JUnit files"));
+            vi.mocked(mockBoundClient.parseJUnitXml).mockRejectedValue(createMissingArtifactError());
             vi.mocked(mockBoundClient.getJobConsoleLog).mockResolvedValue(mockConsoleLog);
 
             const result = await handleJobTool(mockBoundClient, "analyze_job_failures", {
@@ -394,6 +396,47 @@ describe("Job Tools", () => {
             expect(parsed.testFailures).toBeUndefined();
             expect(parsed.consoleErrors).toBe(mockConsoleLog);
             expect(parsed.summary).toContain("console log");
+        });
+
+        it.each([
+            { statusCode: 401, code: "UNAUTHORIZED" },
+            { statusCode: 403, code: "FORBIDDEN" },
+            { statusCode: 500, code: "API_ERROR" },
+        ])("should stop JUnit probing on GoCD $statusCode", async ({ statusCode, code }) => {
+            const error = new GocdApiError(statusCode, "Request failed", "files/job/artifact");
+            vi.mocked(mockBoundClient.parseJUnitXml).mockRejectedValue(error);
+
+            const result = await handleJobTool(mockBoundClient, "analyze_job_failures", {
+                pipelineName: "build-pipeline",
+                pipelineCounter: 10,
+                stageName: "build",
+                stageCounter: 1,
+                jobName: "test-job",
+            });
+
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toContain(code);
+            expect(mockBoundClient.parseJUnitXml).toHaveBeenCalledTimes(1);
+            expect(mockBoundClient.getJobConsoleLog).not.toHaveBeenCalled();
+        });
+
+        it("should return a console log 401 instead of reporting missing artifacts", async () => {
+            const error = new GocdApiError(401, "Unauthorized", "files/job/console");
+            vi.mocked(mockBoundClient.parseJUnitXml).mockRejectedValue(createMissingArtifactError());
+            vi.mocked(mockBoundClient.getJobConsoleLog).mockRejectedValue(error);
+
+            const result = await handleJobTool(mockBoundClient, "analyze_job_failures", {
+                pipelineName: "build-pipeline",
+                pipelineCounter: 10,
+                stageName: "build",
+                stageCounter: 1,
+                jobName: "test-job",
+            });
+
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toContain("UNAUTHORIZED");
+            expect(mockBoundClient.parseJUnitXml).toHaveBeenCalledTimes(10);
+            expect(mockBoundClient.getJobConsoleLog).toHaveBeenCalledTimes(1);
         });
 
         it("should reject when required parameters are missing", async () => {
@@ -421,8 +464,8 @@ describe("Job Tools", () => {
 
             // First two patterns fail, third one succeeds
             vi.mocked(mockBoundClient.parseJUnitXml)
-                .mockRejectedValueOnce(new Error("Not found"))
-                .mockRejectedValueOnce(new Error("Not found"))
+                .mockRejectedValueOnce(createMissingArtifactError())
+                .mockRejectedValueOnce(createMissingArtifactError())
                 .mockResolvedValueOnce(mockJUnitResults);
             vi.mocked(mockBoundClient.getJobConsoleLog).mockResolvedValue("");
 
@@ -498,7 +541,7 @@ describe("Job Tools", () => {
                 callCount++;
                 if (callCount <= 7) {
                     // First 7 calls (specific patterns) should fail
-                    throw new Error("Not found");
+                    throw createMissingArtifactError();
                 }
                 // 8th call onwards (generic patterns) should succeed
                 return mockJUnitResults;

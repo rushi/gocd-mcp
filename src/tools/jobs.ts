@@ -1,6 +1,6 @@
 import { BoundGoCDClient } from "@/client/gocd-client.js";
 import { JUnitTestResults } from "@/client/types.js";
-import { formatJsonResponse, formatToolError, formatUnknownToolError } from "@/utils/responses.js";
+import { formatJsonResponse, formatToolError, formatUnknownToolError, GocdApiError } from "@/utils/responses.js";
 import { parseGocdUrl } from "@/utils/url-parser.js";
 import { debug } from "@/utils/debug.js";
 import { z } from "zod";
@@ -208,6 +208,10 @@ export const jobTools = [
 const CONSOLE_LOG_TAIL_CHARS = 20000;
 const MAX_FAILURE_DETAIL_CHARS = 4000;
 
+function isMissingArtifact(error: unknown) {
+    return error instanceof GocdApiError && error.statusCode === 404;
+}
+
 /**
  * Console logs for a functional test job run to several megabytes, which overruns the MCP client
  * before it can render anything. The failure almost always sits at the end, so keep the tail.
@@ -259,49 +263,42 @@ export async function handleJobTool(
                 const { pipelineName, pipelineCounter, stageName, stageCounter, jobName } =
                     analyzeJobFailuresSchema.parse(args);
                 const failures: { testFailures?: unknown; consoleErrors?: string; summary: string } = { summary: "" };
+                const junitPatterns = [
+                    // Common specific paths
+                    "testoutput/junit.xml",
+                    "test-results/junit.xml",
+                    "test-results/TEST-*.xml",
+                    "reports/junit.xml",
+                    "reports/TEST-*.xml",
 
-                try {
-                    const junitPatterns = [
-                        // Common specific paths
-                        "testoutput/junit.xml",
-                        "test-results/junit.xml",
-                        "test-results/TEST-*.xml",
-                        "reports/junit.xml",
-                        "reports/TEST-*.xml",
+                    // Build tool specific paths
+                    "target/surefire-reports/TEST-*.xml",
+                    "build/test-results/**/*.xml",
 
-                        // Build tool specific paths
-                        "target/surefire-reports/TEST-*.xml",
-                        "build/test-results/**/*.xml",
+                    // Generic fallback patterns to catch other folder structures
+                    "**/junit.xml",
+                    "**/*junit*.xml",
+                    "**/TEST-*.xml",
+                ];
 
-                        // Generic fallback patterns to catch other folder structures
-                        "**/junit.xml",
-                        "**/*junit*.xml",
-                        "**/TEST-*.xml",
-                    ];
-
-                    let testResults = null;
-                    for (const pattern of junitPatterns) {
-                        try {
-                            testResults = await client.parseJUnitXml(
-                                pipelineName,
-                                pipelineCounter,
-                                stageName,
-                                stageCounter,
-                                jobName,
-                                pattern,
-                            );
-                            if (testResults) {
-                                debug.tools(`✅ Found JUnit file at pattern: ${pattern}`);
-                                failures.testFailures = summarizeTestResults(testResults);
-                                break;
-                            }
-                        } catch {
-                            // JUnit file not found at this path, try next pattern
-                            continue;
+                for (const pattern of junitPatterns) {
+                    try {
+                        const testResults = await client.parseJUnitXml(
+                            pipelineName,
+                            pipelineCounter,
+                            stageName,
+                            stageCounter,
+                            jobName,
+                            pattern,
+                        );
+                        debug.tools(`✅ Found JUnit file at pattern: ${pattern}`);
+                        failures.testFailures = summarizeTestResults(testResults);
+                        break;
+                    } catch (error) {
+                        if (!isMissingArtifact(error)) {
+                            throw error;
                         }
                     }
-                } catch (error) {
-                    // Job may not have published test artifacts
                 }
 
                 if (!failures.testFailures) {
@@ -316,7 +313,9 @@ export async function handleJobTool(
                         );
                         failures.consoleErrors = tailConsoleLog(consoleLog);
                     } catch (error) {
-                        // Job may not have console logs available yet
+                        if (!isMissingArtifact(error)) {
+                            throw error;
+                        }
                     }
                 }
 
