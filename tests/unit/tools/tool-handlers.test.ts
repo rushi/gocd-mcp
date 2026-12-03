@@ -1,0 +1,195 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
+import { GocdApiError } from "@/utils/responses.js";
+import { handleStageTool } from "@/tools/stages.js";
+import { handlePipelineTool } from "@/tools/pipelines.js";
+import { handleMaterialTool } from "@/tools/materials.js";
+import { handleAgentTool } from "@/tools/agents.js";
+import { handleArtifactTool } from "@/tools/artifacts.js";
+import { allTools, handleToolCall } from "@/tools/index.js";
+
+const STAGE_RUN = { pipelineName: "p", pipelineCounter: 4, stageName: "s", stageCounter: 2 };
+
+describe("Tool handlers", () => {
+    let client: BoundGoCDClient;
+
+    beforeEach(() => {
+        client = {
+            getStageHistory: vi.fn().mockResolvedValue({ stages: [], nextCursor: 5 }),
+            runFailedJobs: vi.fn().mockResolvedValue({ success: true }),
+            runSelectedJobs: vi.fn().mockResolvedValue({ success: true }),
+            comparePipelineInstances: vi.fn().mockResolvedValue({ changes: [] }),
+            getPipelineConfig: vi.fn().mockResolvedValue({ name: "p" }),
+            listPipelineGroups: vi.fn().mockResolvedValue([]),
+            getPipelineGroup: vi.fn().mockResolvedValue({ name: "g" }),
+            listMaterials: vi.fn().mockResolvedValue([]),
+            getMaterialModifications: vi.fn().mockResolvedValue({ modifications: [] }),
+            listAgents: vi.fn().mockResolvedValue([]),
+            getAgent: vi.fn().mockResolvedValue({ uuid: "u1" }),
+            getAgentJobRunHistory: vi.fn().mockResolvedValue({ jobs: [] }),
+            listArtifactStores: vi.fn().mockResolvedValue([]),
+            getArtifactStore: vi.fn().mockResolvedValue({ id: "s3" }),
+            getArtifactConfig: vi.fn().mockResolvedValue({ artifacts_dir: "artifacts" }),
+        } as unknown as BoundGoCDClient;
+    });
+
+    describe("stage tools", () => {
+        it("passes stage history paging args through", async () => {
+            const args = { pipelineName: "p", stageName: "s", pageSize: 20, after: 9 };
+            const result = await handleStageTool(client, "get_stage_history", args);
+
+            expect(result.isError).toBeUndefined();
+            expect(client.getStageHistory).toHaveBeenCalledWith("p", "s", 20, 9, undefined);
+        });
+
+        it("rejects a stage history pageSize outside 10-100", async () => {
+            const args = { pipelineName: "p", stageName: "s", pageSize: 5 };
+            const result = await handleStageTool(client, "get_stage_history", args);
+
+            expect(result.isError).toBe(true);
+            expect(client.getStageHistory).not.toHaveBeenCalled();
+        });
+
+        it("reruns failed jobs", async () => {
+            const result = await handleStageTool(client, "run_failed_jobs", STAGE_RUN);
+
+            expect(JSON.parse(result.content[0].text).message).toBe("Failed jobs of s/2 rerun in p/4");
+            expect(client.runFailedJobs).toHaveBeenCalledWith("p", 4, "s", 2);
+        });
+
+        it("reruns selected jobs", async () => {
+            const result = await handleStageTool(client, "run_selected_jobs", { ...STAGE_RUN, jobs: ["a", "b"] });
+
+            expect(JSON.parse(result.content[0].text).message).toBe("Jobs a, b of s/2 rerun in p/4");
+            expect(client.runSelectedJobs).toHaveBeenCalledWith("p", 4, "s", 2, ["a", "b"]);
+        });
+
+        it("rejects run_selected_jobs with no jobs", async () => {
+            const result = await handleStageTool(client, "run_selected_jobs", { ...STAGE_RUN, jobs: [] });
+
+            expect(result.isError).toBe(true);
+            expect(client.runSelectedJobs).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("pipeline tools", () => {
+        it("compares two runs", async () => {
+            const args = { pipelineName: "p", fromCounter: 3, toCounter: 5 };
+            await handlePipelineTool(client, "compare_pipeline_instances", args);
+
+            expect(client.comparePipelineInstances).toHaveBeenCalledWith("p", 3, 5);
+        });
+
+        it("redacts URL credentials in pipeline config", async () => {
+            vi.mocked(client.getPipelineConfig).mockResolvedValue({
+                materials: [{ attributes: { url: "https://bot:secret@github.com/x/y" } }],
+            });
+
+            const result = await handlePipelineTool(client, "get_pipeline_config", { pipelineName: "p" });
+
+            expect(result.content[0].text).not.toContain("secret");
+            expect(result.content[0].text).toContain("https://***@github.com/x/y");
+        });
+
+        it("lists and gets pipeline groups", async () => {
+            await handlePipelineTool(client, "list_pipeline_groups", {});
+            await handlePipelineTool(client, "get_pipeline_group", { groupName: "g" });
+
+            expect(client.listPipelineGroups).toHaveBeenCalled();
+            expect(client.getPipelineGroup).toHaveBeenCalledWith("g");
+        });
+    });
+
+    describe("material tools", () => {
+        it("lists materials and fetches modifications", async () => {
+            await handleMaterialTool(client, "list_materials", {});
+            await handleMaterialTool(client, "get_material_modifications", { fingerprint: "abc" });
+
+            expect(client.listMaterials).toHaveBeenCalled();
+            expect(client.getMaterialModifications).toHaveBeenCalledWith("abc");
+        });
+
+        it("requires a fingerprint", async () => {
+            const result = await handleMaterialTool(client, "get_material_modifications", {});
+
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toContain("fingerprint");
+        });
+    });
+
+    describe("agent tools", () => {
+        it("passes job run history options through", async () => {
+            const args = { uuid: "u1", offset: 10, pageSize: 20, sortColumn: "result", sortOrder: "ASC" };
+            await handleAgentTool(client, "get_agent_job_run_history", args);
+
+            const options = { offset: 10, pageSize: 20, sortColumn: "result", sortOrder: "ASC" };
+            expect(client.getAgentJobRunHistory).toHaveBeenCalledWith("u1", options);
+        });
+
+        it("rejects an unknown sort column", async () => {
+            const args = { uuid: "u1", sortColumn: "agent" };
+            const result = await handleAgentTool(client, "get_agent_job_run_history", args);
+
+            expect(result.isError).toBe(true);
+        });
+
+        it("maps a missing agent to NOT_FOUND", async () => {
+            vi.mocked(client.getAgent).mockRejectedValue(new GocdApiError(404, "Not Found", "agents/u9"));
+
+            const result = await handleAgentTool(client, "get_agent", { uuid: "u9" });
+
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toContain("NOT_FOUND");
+        });
+
+        it("lists agents", async () => {
+            await handleAgentTool(client, "list_agents", {});
+
+            expect(client.listAgents).toHaveBeenCalled();
+        });
+    });
+
+    describe("artifact tools", () => {
+        it("lists stores, gets one store, and gets config", async () => {
+            await handleArtifactTool(client, "list_artifact_stores", {});
+            await handleArtifactTool(client, "get_artifact_store", { storeId: "s3" });
+            await handleArtifactTool(client, "get_artifact_config", {});
+
+            expect(client.listArtifactStores).toHaveBeenCalled();
+            expect(client.getArtifactStore).toHaveBeenCalledWith("s3");
+            expect(client.getArtifactConfig).toHaveBeenCalled();
+        });
+
+        it("returns an unknown tool error with the area name", async () => {
+            const result = await handleArtifactTool(client, "nope", {});
+
+            expect(result.content[0].text).toBe("Unknown artifact tool: nope");
+        });
+    });
+
+    describe("registry", () => {
+        it("registers each tool name once", () => {
+            const names = allTools.map(({ name }) => name);
+
+            expect(new Set(names).size).toBe(names.length);
+            expect(names).toEqual(expect.arrayContaining(["list_agents", "list_materials", "get_artifact_config"]));
+        });
+
+        it("routes to the handler that owns the tool", async () => {
+            const gocdClient = { withToken: vi.fn().mockReturnValue(client) } as unknown as GoCDClient;
+
+            await handleToolCall(gocdClient, "t", "get_agent", { uuid: "u1" });
+
+            expect(gocdClient.withToken).toHaveBeenCalledWith("t", undefined);
+            expect(client.getAgent).toHaveBeenCalledWith("u1");
+        });
+
+        it("rejects an unregistered tool", async () => {
+            const gocdClient = { withToken: vi.fn() } as unknown as GoCDClient;
+
+            const result = await handleToolCall(gocdClient, "t", "missing_tool", {});
+
+            expect(result).toEqual({ content: [{ type: "text", text: "Unknown tool: missing_tool" }], isError: true });
+        });
+    });
+});

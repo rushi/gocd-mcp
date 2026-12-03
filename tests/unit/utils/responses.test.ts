@@ -1,10 +1,21 @@
 import { describe, it, expect } from "vitest";
-import { GocdApiError, formatErrorResponse } from "@/utils/responses.js";
+import {
+    GocdApiError,
+    formatErrorResponse,
+    formatJsonResponse,
+    omitLinks,
+    redactCredentials,
+} from "@/utils/responses.js";
 
 describe("Error Utilities", () => {
     describe("GocdApiError", () => {
         it("should create error with all properties", () => {
-            const error = new GocdApiError(404, "Not Found", "pipelines/test/status", '{"message":"Pipeline not found"}');
+            const error = new GocdApiError(
+                404,
+                "Not Found",
+                "pipelines/test/status",
+                '{"message":"Pipeline not found"}',
+            );
 
             expect(error).toBeInstanceOf(Error);
             expect(error.name).toBe("GocdApiError");
@@ -223,11 +234,7 @@ describe("Error Utilities", () => {
             });
 
             it("should always include error flag", () => {
-                const errors = [
-                    new GocdApiError(500, "Error", "test"),
-                    new Error("Test"),
-                    "error",
-                ];
+                const errors = [new GocdApiError(500, "Error", "test"), new Error("Test"), "error"];
 
                 errors.forEach((error) => {
                     const formatted = formatErrorResponse(error);
@@ -237,11 +244,7 @@ describe("Error Utilities", () => {
             });
 
             it("should always include code field", () => {
-                const errors = [
-                    new GocdApiError(401, "Unauthorized", "test"),
-                    new Error("Test"),
-                    "error",
-                ];
+                const errors = [new GocdApiError(401, "Unauthorized", "test"), new Error("Test"), "error"];
 
                 errors.forEach((error) => {
                     const formatted = formatErrorResponse(error);
@@ -252,11 +255,7 @@ describe("Error Utilities", () => {
             });
 
             it("should always include message field", () => {
-                const errors = [
-                    new GocdApiError(500, "Error", "test"),
-                    new Error("Test"),
-                    "error",
-                ];
+                const errors = [new GocdApiError(500, "Error", "test"), new Error("Test"), "error"];
 
                 errors.forEach((error) => {
                     const formatted = formatErrorResponse(error);
@@ -265,5 +264,51 @@ describe("Error Utilities", () => {
                 });
             });
         });
+    });
+});
+
+describe("redactCredentials()", () => {
+    it("masks userinfo in URLs anywhere in a string and keeps the rest", () => {
+        const input = "URL: https://bot:ghp_secret@github.com/xola/x, Branch: main";
+
+        expect(redactCredentials(input)).toBe("URL: https://***@github.com/xola/x, Branch: main");
+    });
+
+    it("leaves URLs without credentials and plain emails alone", () => {
+        const input = { url: "https://github.com/xola/x", user_name: "Dev <dev@example.com>" };
+
+        expect(redactCredentials(input)).toEqual(input);
+    });
+
+    it("drops encrypted secret keys at any depth", () => {
+        const input = {
+            materials: [{ attributes: { url: "https://t0k3n@github.com/x", encrypted_password: "AES:1" } }],
+            environment_variables: [{ name: "KEY", secure: true, encrypted_value: "AES:2" }],
+        };
+
+        expect(redactCredentials(input)).toEqual({
+            materials: [{ attributes: { url: "https://***@github.com/x" } }],
+            environment_variables: [{ name: "KEY", secure: true }],
+        });
+    });
+
+    it("applies to every formatJsonResponse payload", () => {
+        const { text } = formatJsonResponse({ url: "https://u:p@host/repo" }).content[0];
+
+        expect(text).not.toContain("u:p");
+        expect(text).toContain("https://***@host/repo");
+    });
+});
+
+describe("omitLinks()", () => {
+    it("removes _links at every level and keeps other fields", () => {
+        const input = {
+            _links: { self: {} },
+            name: "p",
+            items: [{ _links: {}, id: 1 }],
+            nested: { _links: {}, ok: true },
+        };
+
+        expect(omitLinks(input)).toEqual({ name: "p", items: [{ id: 1 }], nested: { ok: true } });
     });
 });

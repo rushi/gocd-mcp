@@ -1,6 +1,13 @@
+import { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { BoundGoCDClient } from "@/client/gocd-client.js";
 import { JUnitTestResults } from "@/client/types.js";
-import { formatJsonResponse, formatToolError, formatUnknownToolError, GocdApiError } from "@/utils/responses.js";
+import {
+    formatJsonResponse,
+    formatToolError,
+    formatUnknownToolError,
+    GocdApiError,
+    ToolResult,
+} from "@/utils/responses.js";
 import { parseGocdUrl } from "@/utils/url-parser.js";
 import { debug } from "@/utils/debug.js";
 import { z } from "zod";
@@ -12,7 +19,7 @@ export const getJobHistorySchema = z.object({
     pageSize: z.number().optional().describe("Number of results per page (default: 10)"),
 });
 
-export const getJobInstanceSchema = z.object({
+const jobRunSchema = z.object({
     pipelineName: z.string().describe("Name of the pipeline"),
     pipelineCounter: z.number().describe("Pipeline run counter"),
     stageName: z.string().describe("Name of the stage"),
@@ -20,37 +27,17 @@ export const getJobInstanceSchema = z.object({
     jobName: z.string().describe("Name of the job"),
 });
 
-export const getJobConsoleSchema = z.object({
-    pipelineName: z.string().describe("Name of the pipeline"),
-    pipelineCounter: z.number().describe("Pipeline run counter"),
-    stageName: z.string().describe("Name of the stage"),
-    stageCounter: z.number().describe("Stage run counter"),
-    jobName: z.string().describe("Name of the job"),
-});
+export const getJobInstanceSchema = jobRunSchema;
 
-export const listJobArtifactsSchema = z.object({
-    pipelineName: z.string().describe("Name of the pipeline"),
-    pipelineCounter: z.number().describe("Pipeline run counter"),
-    stageName: z.string().describe("Name of the stage"),
-    stageCounter: z.number().describe("Stage run counter"),
-    jobName: z.string().describe("Name of the job"),
-});
+export const getJobConsoleSchema = jobRunSchema;
 
-export const getJobArtifactSchema = z.object({
-    pipelineName: z.string().describe("Name of the pipeline"),
-    pipelineCounter: z.number().describe("Pipeline run counter"),
-    stageName: z.string().describe("Name of the stage"),
-    stageCounter: z.number().describe("Stage run counter"),
-    jobName: z.string().describe("Name of the job"),
+export const listJobArtifactsSchema = jobRunSchema;
+
+export const getJobArtifactSchema = jobRunSchema.extend({
     artifactPath: z.string().describe("Path to the artifact file (e.g., 'test-results/junit.xml')"),
 });
 
-export const parseJUnitXmlSchema = z.object({
-    pipelineName: z.string().describe("Name of the pipeline"),
-    pipelineCounter: z.number().describe("Pipeline run counter"),
-    stageName: z.string().describe("Name of the stage"),
-    stageCounter: z.number().describe("Stage run counter"),
-    jobName: z.string().describe("Name of the job"),
+export const parseJUnitXmlSchema = jobRunSchema.extend({
     junitPath: z
         .string()
         .describe("Path to the JUnit XML file (e.g., 'test-results/junit.xml' or 'reports/TEST-*.xml')"),
@@ -60,15 +47,9 @@ export const parseGocdUrlSchema = z.object({
     url: z.string().describe("GoCD URL for a job, stage, or pipeline (e.g., from the browser)"),
 });
 
-export const analyzeJobFailuresSchema = z.object({
-    pipelineName: z.string().describe("Name of the pipeline"),
-    pipelineCounter: z.number().describe("Pipeline run counter"),
-    stageName: z.string().describe("Name of the stage"),
-    stageCounter: z.number().describe("Stage run counter"),
-    jobName: z.string().describe("Name of the job"),
-});
+export const analyzeJobFailuresSchema = jobRunSchema;
 
-export const jobTools = [
+export const jobTools: Tool[] = [
     {
         name: "parse_gocd_url",
         description:
@@ -250,7 +231,7 @@ export async function handleJobTool(
     client: BoundGoCDClient,
     toolName: string,
     args: Record<string, unknown>,
-): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
+): Promise<ToolResult> {
     try {
         switch (toolName) {
             case "parse_gocd_url": {

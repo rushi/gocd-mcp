@@ -1,0 +1,243 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import nock from "nock";
+import { GoCDClient } from "@/client/gocd-client.js";
+
+const BASE = "https://gocd.example.com";
+const LINKS = { _links: { self: { href: `${BASE}/go/api/x` } } };
+const RERUN_ACCEPTED = { message: "Request to rerun jobs accepted" };
+
+const TOKEN = "test-token";
+
+const mockGet = (path: string, version: string) => {
+    return nock(BASE).get(path).matchHeader("Accept", `application/vnd.go.cd.${version}+json`);
+};
+
+const mockConfirmedPost = (path: string, body?: { jobs: string[] }) => {
+    const scope = nock(BASE).post(path, body).matchHeader("Accept", "application/vnd.go.cd.v3+json");
+    return scope.matchHeader("X-GoCD-Confirm", "true");
+};
+
+describe("GoCDClient stage, material, agent, group, and artifact endpoints", () => {
+    let client: GoCDClient;
+
+    beforeEach(() => {
+        client = new GoCDClient({ serverUrl: BASE, rejectUnauthorized: true });
+    });
+
+    describe("getStageHistory()", () => {
+        it("sends v3 with paging params and returns cursors parsed from _links", async () => {
+            const stage = { name: "test", counter: "1", pipeline_counter: 9, jobs: [] };
+            mockGet("/go/api/stages/my%20pipe/test/history", "v3")
+                .query({ page_size: "20", after: "100" })
+                .reply(200, {
+                    _links: {
+                        next: { href: `${BASE}/go/api/stages/my%20pipe/test/history?after=80` },
+                        previous: { href: `${BASE}/go/api/stages/my%20pipe/test/history?before=99` },
+                    },
+                    stages: [stage],
+                });
+
+            const history = await client.getStageHistory(TOKEN, "my pipe", "test", 20, 100);
+
+            expect(history).toEqual({ stages: [stage], nextCursor: 80, previousCursor: 99 });
+        });
+
+        it("leaves cursors undefined on the last page", async () => {
+            nock(BASE).get("/go/api/stages/p/s/history").reply(200, { _links: {}, stages: [] });
+
+            const history = await client.getStageHistory(TOKEN, "p", "s");
+
+            expect(history).toEqual({ stages: [], nextCursor: undefined, previousCursor: undefined });
+        });
+    });
+
+    describe("runFailedJobs() and runSelectedJobs()", () => {
+        it("posts run-failed-jobs with v3 and the confirm header", async () => {
+            mockConfirmedPost("/go/api/stages/p/4/s/2/run-failed-jobs").reply(202, RERUN_ACCEPTED);
+
+            const result = await client.runFailedJobs(TOKEN, "p", 4, "s", 2);
+
+            expect(result).toEqual({ success: true });
+        });
+
+        it("posts the job names to run-selected-jobs", async () => {
+            const body = { jobs: ["a", "b"] };
+            mockConfirmedPost("/go/api/stages/p/4/s/2/run-selected-jobs", body).reply(202, RERUN_ACCEPTED);
+
+            const result = await client.runSelectedJobs(TOKEN, "p", 4, "s", 2, ["a", "b"]);
+
+            expect(result).toEqual({ success: true });
+        });
+    });
+
+    describe("pipeline endpoints", () => {
+        it("compares instances with v2 and drops _links", async () => {
+            mockGet("/go/api/pipelines/p/compare/3/5", "v2").reply(200, {
+                ...LINKS,
+                pipeline_name: "p",
+                changes: [{ material: { ...LINKS, type: "git" } }],
+            });
+
+            const comparison = await client.comparePipelineInstances(TOKEN, "p", 3, 5);
+
+            expect(comparison).toEqual({ pipeline_name: "p", changes: [{ material: { type: "git" } }] });
+        });
+
+        it("fetches pipeline config with v11", async () => {
+            mockGet("/go/api/admin/pipelines/p", "v11").reply(200, { ...LINKS, name: "p", stages: [] });
+
+            const pipelineConfig = await client.getPipelineConfig(TOKEN, "p");
+
+            expect(pipelineConfig).toEqual({ name: "p", stages: [] });
+        });
+
+        it("lists pipeline groups as names plus authorization", async () => {
+            const authorization = { view: { users: [], roles: ["Developer"] } };
+            mockGet("/go/api/admin/pipeline_groups", "v1").reply(200, {
+                ...LINKS,
+                _embedded: {
+                    groups: [{ ...LINKS, name: "g", authorization, pipelines: [{ ...LINKS, name: "p" }] }],
+                },
+            });
+
+            const groups = await client.listPipelineGroups(TOKEN);
+
+            expect(groups).toEqual([{ name: "g", pipelines: ["p"], authorization }]);
+        });
+
+        it("fetches one pipeline group", async () => {
+            mockGet("/go/api/admin/pipeline_groups/my%20group", "v1").reply(200, {
+                ...LINKS,
+                name: "my group",
+                authorization: {},
+                pipelines: [],
+            });
+
+            const group = await client.getPipelineGroup(TOKEN, "my group");
+
+            expect(group).toEqual({ name: "my group", pipelines: [], authorization: {} });
+        });
+    });
+
+    describe("material endpoints", () => {
+        it("lists materials from _embedded with v2", async () => {
+            const material = { type: "git", fingerprint: "abc", attributes: { url: "https://github.com/x/y" } };
+            mockGet("/go/api/config/materials", "v2").reply(200, { ...LINKS, _embedded: { materials: [material] } });
+
+            const materials = await client.listMaterials(TOKEN);
+
+            expect(materials).toEqual([material]);
+        });
+
+        it("returns modifications and pagination", async () => {
+            const modification = { id: 1, revision: "sha", modified_time: 1, user_name: "a", comment: "c" };
+            const pagination = { offset: 0, total: 1, page_size: 10 };
+            mockGet("/go/api/materials/abc/modifications", "v2").reply(200, {
+                ...LINKS,
+                _embedded: { modifications: [modification], pagination },
+            });
+
+            const result = await client.getMaterialModifications(TOKEN, "abc");
+
+            expect(result).toEqual({ modifications: [modification], pagination });
+        });
+    });
+
+    describe("agent endpoints", () => {
+        it("summarizes agents with v7", async () => {
+            mockGet("/go/api/agents", "v7").reply(200, {
+                _embedded: {
+                    agents: [
+                        {
+                            ...LINKS,
+                            uuid: "u1",
+                            hostname: "h1",
+                            ip_address: "10.0.0.1",
+                            operating_system: "Linux",
+                            agent_config_state: "Enabled",
+                            agent_state: "Building",
+                            build_state: "Building",
+                            free_space: 100,
+                            environments: [{ name: "prod", origin: {} }],
+                            elastic_plugin_id: "ecs",
+                            build_details: { ...LINKS, pipeline_name: "p", stage_name: "s", job_name: "j" },
+                        },
+                    ],
+                },
+            });
+
+            const agents = await client.listAgents(TOKEN);
+
+            expect(agents).toEqual([
+                {
+                    uuid: "u1",
+                    hostname: "h1",
+                    building: { pipeline: "p", stage: "s", job: "j" },
+                    freeSpace: 100,
+                    ipAddress: "10.0.0.1",
+                    resources: [],
+                    agentState: "Building",
+                    buildState: "Building",
+                    configState: "Enabled",
+                    operatingSystem: "Linux",
+                    elasticPluginId: "ecs",
+                    environments: ["prod"],
+                },
+            ]);
+        });
+
+        it("fetches one agent with v7 and drops _links", async () => {
+            mockGet("/go/api/agents/u1", "v7").reply(200, { ...LINKS, uuid: "u1" });
+
+            const agent = await client.getAgent(TOKEN, "u1");
+
+            expect(agent).toEqual({ uuid: "u1" });
+        });
+
+        it("sends job run history paging and sort params with v1", async () => {
+            const pagination = { offset: 10, total: 30, page_size: 10 };
+            mockGet("/go/api/agents/u1/job_run_history", "v1")
+                .query({ offset: "10", page_size: "10", sort_column: "result", sort_order: "ASC" })
+                .reply(200, { ...LINKS, uuid: "u1", jobs: [{ job_name: "j" }], pagination });
+
+            const options = { offset: 10, pageSize: 10, sortColumn: "result", sortOrder: "ASC" } as const;
+            const history = await client.getAgentJobRunHistory(TOKEN, "u1", options);
+
+            expect(history).toEqual({ jobs: [{ job_name: "j" }], pagination });
+        });
+    });
+
+    describe("artifact admin endpoints", () => {
+        it("lists artifact stores with v1", async () => {
+            mockGet("/go/api/admin/artifact_stores", "v1").reply(200, {
+                ...LINKS,
+                _embedded: { artifact_stores: [{ ...LINKS, id: "s3", plugin_id: "p" }] },
+            });
+
+            const stores = await client.listArtifactStores(TOKEN);
+
+            expect(stores).toEqual([{ id: "s3", plugin_id: "p" }]);
+        });
+
+        it("fetches one artifact store", async () => {
+            mockGet("/go/api/admin/artifact_stores/s3", "v1").reply(200, { ...LINKS, id: "s3" });
+
+            const store = await client.getArtifactStore(TOKEN, "s3");
+
+            expect(store).toEqual({ id: "s3" });
+        });
+
+        it("fetches artifact config", async () => {
+            const purgeSettings = { purge_start_disk_space: 20, purge_upto_disk_space: 40 };
+            mockGet("/go/api/admin/config/server/artifact_config", "v1").reply(200, {
+                ...LINKS,
+                artifacts_dir: "artifacts",
+                purge_settings: purgeSettings,
+            });
+
+            const artifactConfig = await client.getArtifactConfig(TOKEN);
+
+            expect(artifactConfig).toEqual({ artifacts_dir: "artifacts", purge_settings: purgeSettings });
+        });
+    });
+});

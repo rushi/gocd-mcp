@@ -1,3 +1,4 @@
+import { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { BoundGoCDClient } from "@/client/gocd-client.js";
 import {
@@ -5,6 +6,7 @@ import {
     formatSuccessResponse,
     formatToolError,
     formatUnknownToolError,
+    ToolResult,
 } from "@/utils/responses.js";
 
 export const listPipelinesSchema = z.object({});
@@ -48,7 +50,21 @@ export const unpausePipelineSchema = z.object({
     pipelineName: z.string().describe("Name of the pipeline to unpause"),
 });
 
-export const pipelineTools = [
+export const comparePipelineInstancesSchema = z.object({
+    pipelineName: z.string().describe("Name of the pipeline"),
+    fromCounter: z.number().describe("Earlier pipeline run counter"),
+    toCounter: z.number().describe("Later pipeline run counter"),
+});
+
+export const getPipelineConfigSchema = z.object({
+    pipelineName: z.string().describe("Name of the pipeline"),
+});
+
+export const getPipelineGroupSchema = z.object({
+    groupName: z.string().describe("Name of the pipeline group"),
+});
+
+export const pipelineTools: Tool[] = [
     {
         name: "list_pipelines",
         description:
@@ -152,13 +168,61 @@ export const pipelineTools = [
             required: ["pipelineName"],
         },
     },
+    {
+        name: "compare_pipeline_instances",
+        description:
+            "List the material changes (commits, upstream pipeline runs) between two runs of a pipeline. Use for 'what changed between run 10 and 12', 'which commits broke this', or 'what went into this deploy since the last one'. For the materials of a single run use get_pipeline_instance.",
+        inputSchema: {
+            type: "object" as const,
+            properties: {
+                pipelineName: { type: "string", description: "Name of the pipeline" },
+                fromCounter: { type: "number", description: "Earlier pipeline run counter" },
+                toCounter: { type: "number", description: "Later pipeline run counter" },
+            },
+            required: ["pipelineName", "fromCounter", "toCounter"],
+        },
+    },
+    {
+        name: "get_pipeline_config",
+        description:
+            "Get a pipeline's configuration: materials, stages, jobs, tasks, environment variables, timer, and template. Use for 'how is this pipeline set up', 'what command does this job run', 'which branch does it build', or 'what env vars does it set'. Needs admin or pipeline-group admin rights. Credentials in material URLs and secure variable values are redacted.",
+        inputSchema: {
+            type: "object" as const,
+            properties: {
+                pipelineName: { type: "string", description: "Name of the pipeline" },
+            },
+            required: ["pipelineName"],
+        },
+    },
+    {
+        name: "list_pipeline_groups",
+        description:
+            "List every pipeline group with its pipeline names and view/operate/admin authorization. Use for 'what groups exist', 'which pipelines are in group X', or 'who can operate these pipelines'. For pause and lock state use list_pipelines.",
+        inputSchema: {
+            type: "object" as const,
+            properties: {},
+            required: [],
+        },
+    },
+    {
+        name: "get_pipeline_group",
+        description:
+            "Get one pipeline group's pipeline names and view/operate/admin authorization. Use for 'what pipelines are in group X' or 'who has access to group X'.",
+        inputSchema: {
+            type: "object" as const,
+            properties: {
+                groupName: { type: "string", description: "Name of the pipeline group" },
+            },
+            required: ["groupName"],
+        },
+    },
 ];
 
 export async function handlePipelineTool(
     client: BoundGoCDClient,
     toolName: string,
     args: Record<string, unknown>,
-): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
+): Promise<ToolResult> {
     try {
         switch (toolName) {
             case "list_pipelines": {
@@ -200,6 +264,29 @@ export async function handlePipelineTool(
                 const { pipelineName } = unpausePipelineSchema.parse(args);
                 await client.unpausePipeline(pipelineName);
                 return formatSuccessResponse(`Pipeline ${pipelineName} unpaused`);
+            }
+
+            case "compare_pipeline_instances": {
+                const { pipelineName, fromCounter, toCounter } = comparePipelineInstancesSchema.parse(args);
+                const comparison = await client.comparePipelineInstances(pipelineName, fromCounter, toCounter);
+                return formatJsonResponse(comparison);
+            }
+
+            case "get_pipeline_config": {
+                const { pipelineName } = getPipelineConfigSchema.parse(args);
+                const config = await client.getPipelineConfig(pipelineName);
+                return formatJsonResponse(config);
+            }
+
+            case "list_pipeline_groups": {
+                const groups = await client.listPipelineGroups();
+                return formatJsonResponse(groups);
+            }
+
+            case "get_pipeline_group": {
+                const { groupName } = getPipelineGroupSchema.parse(args);
+                const group = await client.getPipelineGroup(groupName);
+                return formatJsonResponse(group);
             }
 
             default:

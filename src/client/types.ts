@@ -153,6 +153,143 @@ export interface TriggerOptions {
     updateMaterials?: boolean;
 }
 
+/** GoCD HAL link block. Only `href` is read. */
+export interface HalLinks {
+    next?: { href: string };
+    previous?: { href: string };
+}
+
+/** Opaque GoCD JSON the server passes through without reading. */
+export type GocdDocument = Record<string, unknown>;
+
+// Stage History Types (Accept v3, snake_case as GoCD sends it)
+export interface StageHistoryEntry {
+    name: string;
+    counter: string;
+    result: StageResult;
+    approval_type: string;
+    approved_by: string;
+    cancelled_by?: string;
+    rerun_of_counter: number | null;
+    pipeline_name: string;
+    pipeline_counter: number;
+    jobs: Array<{ name: string; state: JobState; result: JobResult; scheduled_date: number }>;
+}
+
+export interface StageHistoryResponse {
+    _links?: HalLinks;
+    stages: StageHistoryEntry[];
+}
+
+export interface StageHistory {
+    stages: StageHistoryEntry[];
+    nextCursor?: number;
+    previousCursor?: number;
+}
+
+// Pipeline Group Types (Accept v1)
+export interface PipelineGroupConfigResponse {
+    name: string;
+    authorization: GocdDocument;
+    pipelines: Array<{ name: string }>;
+}
+
+export interface PipelineGroupsResponse {
+    _embedded: { groups: PipelineGroupConfigResponse[] };
+}
+
+export interface PipelineGroupSummary {
+    name: string;
+    pipelines: string[];
+    authorization: GocdDocument;
+}
+
+// Material Types (Accept v2)
+export interface MaterialConfig {
+    type: string;
+    fingerprint: string;
+    attributes: GocdDocument;
+}
+
+export interface MaterialsResponse {
+    _embedded: { materials: MaterialConfig[] };
+}
+
+export interface MaterialModification {
+    id: number;
+    revision: string;
+    modified_time: number;
+    user_name: string;
+    email_address: string | null;
+    comment: string;
+}
+
+export interface MaterialModifications {
+    modifications: MaterialModification[];
+    pagination: Pagination;
+}
+
+export interface MaterialModificationsResponse {
+    _embedded: MaterialModifications;
+}
+
+// Agent Types (Accept v7, job run history v1)
+export interface AgentResponse {
+    uuid: string;
+    hostname: string;
+    ip_address: string;
+    operating_system: string;
+    agent_config_state: string;
+    agent_state: string;
+    build_state: string;
+    free_space: number | string;
+    resources?: string[];
+    environments?: Array<{ name: string }>;
+    elastic_plugin_id?: string;
+    build_details?: { pipeline_name: string; stage_name: string; job_name: string };
+}
+
+export interface AgentsResponse {
+    _embedded: { agents: AgentResponse[] };
+}
+
+export interface AgentSummary {
+    uuid: string;
+    hostname: string;
+    ipAddress: string;
+    operatingSystem: string;
+    configState: string;
+    agentState: string;
+    buildState: string;
+    freeSpace: number | string;
+    resources: string[];
+    environments: string[];
+    elasticPluginId?: string;
+    building?: { pipeline: string; stage: string; job: string };
+}
+
+export const AGENT_JOB_SORT_COLUMNS = ["pipeline", "stage", "job", "result", "completed"] as const;
+export const AGENT_JOB_SORT_ORDERS = ["ASC", "DESC"] as const;
+
+export type AgentJobSortColumn = (typeof AGENT_JOB_SORT_COLUMNS)[number];
+
+export interface AgentJobRunHistoryOptions {
+    offset?: number;
+    pageSize?: number;
+    sortColumn?: AgentJobSortColumn;
+    sortOrder?: (typeof AGENT_JOB_SORT_ORDERS)[number];
+}
+
+export interface AgentJobRunHistory {
+    jobs: GocdDocument[];
+    pagination: Pagination;
+}
+
+// Artifact Store Types (Accept v1)
+export interface ArtifactStoresResponse {
+    _embedded: { artifact_stores: GocdDocument[] };
+}
+
 // Artifact Types
 export interface ArtifactFile {
     name: string;
@@ -192,11 +329,7 @@ export interface JUnitFailure {
     content: string;
 }
 
-export interface JUnitError {
-    message: string;
-    type: string;
-    content: string;
-}
+export type JUnitError = JUnitFailure;
 
 export interface JUnitTestResults {
     suites: JUnitTestSuite[];
