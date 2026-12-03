@@ -34,7 +34,7 @@ To mount a private CA certificate, see [Self-signed certificates](configuration.
 Build the Lambda target from the same Dockerfile:
 
 ```bash
-docker build --pull --target lambda --platform linux/amd64 -t gocd-mcp-lambda .
+docker build --pull --provenance=false --sbom=false --target lambda --platform linux/amd64 -t gocd-mcp-lambda .
 ```
 
 The Lambda handler returns stateless JSON responses and creates no MCP sessions. See the [Lambda deployment guide](lambda-deployment.md) for ECR, Function URLs, environment variables, CA certificates, VPC connectivity, and security updates.
