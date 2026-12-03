@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import nock from "nock";
+import packageJson from "../../package.json" with { type: "json" };
 
 const initializeBody = {
     id: 1,
@@ -140,7 +141,11 @@ describe("AWS Lambda MCP handler", () => {
         const response = await invokeLambda({ method: "GET", path: "/health" });
 
         expect(response.statusCode).toBe(200);
-        expect(parseResponseJson(response)).toEqual({ status: "ok", service: "gocd-mcp" });
+        expect(parseResponseJson(response)).toEqual({
+            status: "ok",
+            service: "gocd-mcp",
+            version: packageJson.version,
+        });
     });
 
     it.each(["GET", "DELETE"] as const)("rejects %s MCP requests without streaming", async (method) => {

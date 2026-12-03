@@ -10,6 +10,7 @@ import { GoCDClient } from "@/client/gocd-client.js";
 import { createServer } from "@/server.js";
 import { runWithRequestToken } from "@/request-context.js";
 import { debug } from "@/utils/debug.js";
+import packageJson from "../package.json" with { type: "json" };
 
 const DEFAULT_SESSION_TTL_MS = 30 * 60 * 1000;
 
@@ -239,7 +240,7 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
 
     fastify.addHook("onClose", () => Promise.all([...sessions.keys()].map(expireSession)));
 
-    fastify.get("/health", () => ({ status: "ok", service: "gocd-mcp" }));
+    fastify.get("/health", () => ({ status: "ok", service: "gocd-mcp", version: packageJson.version }));
 
     return fastify;
 }

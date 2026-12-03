@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { ServerResponse } from "node:http";
 import { FastifyInstance } from "fastify";
 import nock from "nock";
+import packageJson from "../../package.json" with { type: "json" };
 import { GoCDClient } from "@/client/gocd-client.js";
 import { createApp } from "@/app.js";
 
@@ -68,6 +69,7 @@ describe("MCP Bearer authentication", () => {
         const response = await app.inject({ method: "GET", url: "/health" });
 
         expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ status: "ok", service: "gocd-mcp", version: packageJson.version });
     });
 
     it("rejects tools/list without a token after an authenticated initialization", async () => {
