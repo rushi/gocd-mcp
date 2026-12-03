@@ -1,12 +1,12 @@
-## GoCD MCP Server
+# GoCD MCP Server
 
-An MCP (Model Context Protocol) server that provides tools for interacting with [GoCD](https://www.gocd.org/), a continuous delivery platform, through AI assistants.
+An MCP (Model Context Protocol) server that exposes the [GoCD](https://www.gocd.org/) REST API as tools for AI assistants.
 
-It exposes the GoCD REST API as MCP tools, so an assistant can query and manage pipelines, stages, and jobs.
+Use it to query and manage pipelines, stages, and jobs.
 
-### Available Tools
+## Available Tools
 
-#### Pipeline Management
+### Pipeline Management
 - `list_pipelines` - Browse all pipelines with their groups and pause status
 - `get_pipeline_status` - Check if a pipeline is running, paused, or locked
 - `get_pipeline_history` - View recent pipeline runs and their results
@@ -14,12 +14,12 @@ It exposes the GoCD REST API as MCP tools, so an assistant can query and manage 
 - `trigger_pipeline` - Manually start a pipeline run
 - `pause_pipeline` / `unpause_pipeline` - Control pipeline scheduling
 
-#### Stage Operations
+### Stage Operations
 - `get_stage_instance` - View stage details including all jobs and their status
 - `trigger_stage` - Manually trigger or retry a stage
 - `cancel_stage` - Stop a running stage
 
-#### Job Analysis
+### Job Analysis
 - `parse_gocd_url` - Extract pipeline/stage/job info from GoCD URLs
 - `analyze_job_failures` - Get failure analysis including test results and console logs
 - `get_job_history` - View job execution history
@@ -29,15 +29,15 @@ It exposes the GoCD REST API as MCP tools, so an assistant can query and manage 
 - `get_job_artifact` - Download specific artifact files
 - `parse_junit_xml` - Extract structured test results from JUnit XML reports
 
-#### Example Queries
+### Example Queries
 - "Get all errors for this job <url>": parses the URL, then analyzes failures
 - "Show me why the build failed": finds test failures and build errors
 - "List all pipelines": browse available pipelines
 - "Trigger the deployment stage": run a stage manually
 
-### GoCD API Compatibility
+## GoCD API Compatibility
 
-This MCP server integrates with the [GoCD REST API](https://api.gocd.org/current/) and is compatible with **GoCD 19.8.0 and later**.
+The server supports **GoCD 19.8.0 and later** through the [GoCD REST API](https://api.gocd.org/current/).
 
 The server uses the following GoCD API versions:
 - **v1** - Pipeline status, history, instances, jobs
@@ -45,18 +45,18 @@ The server uses the following GoCD API versions:
 - **v3** - Stage instances and cancellation
 - **v4** - Dashboard and pipeline groups
 
-For detailed API documentation, refer to the [GoCD API Reference](https://api.gocd.org/current/).
+See the [GoCD API Reference](https://api.gocd.org/current/) for endpoint documentation.
 
-### Development
+## Development
 
 - `npm run dev`: Run in development mode with tsx
 - `npm run build`: Compile TypeScript to JavaScript
 - `npm run format`: Format code with Prettier
 - `npm run inspect`: Open the MCP inspector for testing (start the server separately first)
 
-The server will listen on the configured host and port (default: `http://0.0.0.0:3000`).
+The server listens on the configured host and port (default: `http://0.0.0.0:3000`).
 
-#### Configuration
+### Configuration
 
 Set the following environment variables on the server:
 
@@ -74,11 +74,11 @@ MCP_HOST=0.0.0.0
 MCP_PORT=3000
 ```
 
-**Note:** Each user provides their own GoCD API token when authenticating. The server holds no shared token.
+Each user provides their own GoCD API token when authenticating. The server holds no shared token.
 
-#### Self-signed certificates
+### Self-signed certificates
 
-A GoCD server behind a self-signed or private-CA certificate fails with `unable to verify the first certificate` or `self-signed certificate in certificate chain`. For a self-signed server certificate, point `GOCD_CA_CERT` at that certificate. For a private CA, point it at the private root, or at a PEM bundle containing the root and required intermediates. This keeps verification on:
+A GoCD server behind a self-signed or private-CA certificate fails with `unable to verify the first certificate` or `self-signed certificate in certificate chain`. For a self-signed server certificate, point `GOCD_CA_CERT` at that certificate. For a private CA, point it at the private root or at a PEM bundle containing the root and required intermediates. Both options keep verification on:
 
 ```env
 GOCD_CA_CERT=/etc/ssl/certs/homelab-ca.pem
@@ -92,7 +92,7 @@ docker run -d --env-file=.env -v /etc/ssl/certs/homelab-ca.pem:/certs/ca.pem:ro 
 
 If the CA certificate is not available, `GOCD_REJECT_UNAUTHORIZED=false` turns verification off for GoCD requests and logs a warning at startup. Any host on the network path can then impersonate the GoCD server and read the API tokens the server sends, so use it only on a network you control.
 
-#### Debug Logging
+### Debug Logging
 
 Enable debug output using the `DEBUG` environment variable:
 
@@ -114,7 +114,7 @@ Available namespaces:
 - `gocd-mcp:tools` - Tool calls and dispatch
 - `gocd-mcp:client` - GoCD API requests
 
-### Deployment
+## Deployment
 
 The repository includes a `Dockerfile`. Create your `.env`, then:
 
@@ -126,30 +126,30 @@ docker run -d --env-file=.env -p <YOUR_LOCAL_PORT>:<MCP_PORT> gocd-mcp
 docker run -d -e DEBUG=gocd-mcp:* --env-file=.env -p <YOUR_LOCAL_PORT>:<MCP_PORT> gocd-mcp
 ```
 
-#### Testing
+### Testing
 
 ```bash
 npm test
 ```
 
-**Testing with MCP Inspector**
+#### Testing with MCP Inspector
 
 1. Start the server: `npm run dev`
 2. Open the inspector: `npm run inspect`
 3. In the inspector UI, connect to: `http://localhost:3000/mcp`
 4. Add header: `Authorization: Bearer YOUR_GOCD_API_TOKEN`
 
-### Connecting GoCD MCP to your AI
+## Connecting GoCD MCP to your AI
 
-The server communicates via HTTP and exposes the MCP protocol at the `/mcp` endpoint. Users authenticate by providing their GoCD API token as a Bearer token.
+Connect your MCP client to the `/mcp` endpoint over HTTP. Authenticate with your GoCD API token as a Bearer token.
 
-**Claude Code**
+### Claude Code
 
 ```
-claude mcp add --transport http gocd-mcp https://api.example.com/mcp  --header "Authorization: Bearer your-gocd-token"
+claude mcp add --transport http gocd-mcp https://api.example.com/mcp --header "Authorization: Bearer your-gocd-token"
 ```
 
-**GitHub Copilot (VS Code)**
+### GitHub Copilot (VS Code)
 
 Add this server to your Copilot settings:
 
@@ -169,54 +169,50 @@ Add this server to your Copilot settings:
 }
 ```
 
-**Important:**
-- Replace `https://your-mcp-server-domain.com` with the actual URL where your GoCD MCP server is hosted (e.g., `http://localhost:3000` for local development)
-- Replace `YOUR_GOCD_API_TOKEN` with your personal [GoCD API token](https://docs.gocd.org/current/configuration/access_tokens.html) (generate from GoCD: User Menu > Personal Access Tokens)
-- Each user provides their own GoCD API token for authentication
+Replace `https://your-mcp-server-domain.com` with the URL where your GoCD MCP server is hosted, such as `http://localhost:3000` for local development. Replace `YOUR_GOCD_API_TOKEN` with your personal [GoCD API token](https://docs.gocd.org/current/configuration/access_tokens.html). Generate a token from GoCD under User Menu > Personal Access Tokens.
 
+## Troubleshooting
 
-### Troubleshooting
+### "Server not initialized" error
 
-**"Server not initialized" Error**
-
-This error occurs when the MCP session was never established. To fix:
+The client has not established an MCP session. To fix this:
 
 1. Ensure the server is running (`npm run dev`)
 2. Disconnect and reconnect in your MCP client
 3. Verify you're connecting to the correct endpoint: `http://localhost:3000/mcp`
-4. Make sure you've included the `Authorization` header with your Bearer token
+4. Include the `Authorization` header with your Bearer token
 
-**Authentication Failed**
+### Authentication failed
 
-If you receive an "UNAUTHORIZED" error:
+For an `UNAUTHORIZED` error:
 
 1. Verify your GoCD API token is valid
 2. Check the token has the necessary permissions in GoCD
 3. Ensure the Authorization header is formatted as `Bearer YOUR_TOKEN`
 4. Generate a new token from GoCD (User Menu > Personal Access Tokens)
 
-**Connection Refused**
+### Connection refused
 
 If you cannot connect to the server:
 
 1. Check the server is running: `curl http://localhost:3000/health`
 2. Verify `MCP_HOST` and `MCP_PORT` in your `.env` file
-3. Check for port conflicts, port 3000 must be free
+3. Check for port conflicts. Port 3000 must be free
 4. If hosting remotely, ensure firewall rules allow the connection
 
-**GoCD API Errors**
+### GoCD API errors
 
-If you receive errors from the GoCD API:
+For errors from the GoCD API:
 
 1. Verify `GOCD_SERVER_URL` is correct in your `.env` file
 2. Ensure the GoCD server is accessible from the MCP server
 3. Check your GoCD server version is 19.8.0 or later
 4. Verify the pipeline/stage/job names are correct
 
-### Requirements
+## Requirements
 
 - Node.js >= 24.0.0
 
-### Author
+## Author
 
 Rushi Vishavadia
