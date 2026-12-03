@@ -33,14 +33,11 @@ const logger = pino(
     process.stderr,
 );
 
-function createGocdApiError(error: HTTPError, path: string): GocdApiError {
-    const { body, statusCode, statusMessage } = error.response;
-    return new GocdApiError(
-        statusCode,
-        statusMessage || "Unknown error",
-        path,
-        isString(body) ? body : JSON.stringify(body),
-    );
+function createGocdApiError(response: HTTPError["response"], path: string): GocdApiError {
+    const { body, statusCode, statusMessage } = response;
+    const responseBody = isString(body) ? body : JSON.stringify(body);
+
+    return new GocdApiError(statusCode, statusMessage || "Unknown error", path, responseBody);
 }
 
 /**
@@ -181,12 +178,7 @@ export class GoCDClient {
                     },
                     "API request failed",
                 );
-                throw new GocdApiError(
-                    response.statusCode,
-                    response.statusMessage || "Unknown error",
-                    normalizedPath,
-                    isString(response.body) ? response.body : JSON.stringify(response.body),
-                );
+                throw createGocdApiError(response, normalizedPath);
             }
 
             if (response.statusCode === 202 || response.statusCode === 204) {
@@ -208,7 +200,7 @@ export class GoCDClient {
                     },
                     "HTTP error occurred",
                 );
-                throw createGocdApiError(error, normalizedPath);
+                throw createGocdApiError(error.response, normalizedPath);
             }
 
             const message = error instanceof Error ? error.message : String(error);
@@ -420,10 +412,11 @@ export class GoCDClient {
                 responseType: "text",
                 signal,
             });
+
             return response.body;
         } catch (error) {
             if (error instanceof HTTPError) {
-                throw createGocdApiError(error, path);
+                throw createGocdApiError(error.response, path);
             }
 
             throw error;
@@ -454,6 +447,7 @@ export class GoCDClient {
     ): Promise<ArtifactFile[]> {
         const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}.json`;
         const body = await this.getFile(token, path, signal);
+
         return JSON.parse(body) as ArtifactFile[];
     }
 
