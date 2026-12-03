@@ -13,6 +13,7 @@
     "dev": "dotenv -e .env -- tsx src/index.ts",
     "build": "tsc && tsc-alias",
     "docker:build": "docker build -t gocd-mcp .",
+    "docker:build:lambda": "docker build --pull --target lambda -t gocd-mcp-lambda .",
     "docker:logs": "docker logs -f gocd-mcp",
     "format": "prettier --write -l src",
     "inspect": "echo 'Start server with: npm run dev' && npx @modelcontextprotocol/inspector",
@@ -27,6 +28,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@fastify/aws-lambda": "^6.4.2",
     "@fastify/compress": "^8.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "debug": "^4.4.3",
@@ -40,6 +42,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/inspector": "^2.17.0",
+    "@types/aws-lambda": "^8.10.164",
     "@types/debug": "^4.1.12",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^24.13.6",

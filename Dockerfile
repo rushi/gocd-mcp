@@ -15,8 +15,21 @@ COPY . .
 # Build the application
 RUN npm run build
 
-# Production stage
-FROM node:24-slim
+# AWS Lambda target. Build with --target lambda.
+FROM public.ecr.aws/lambda/nodejs:24 AS lambda
+
+WORKDIR ${LAMBDA_TASK_ROOT}
+
+COPY package*.json ./
+RUN npm ci --omit=dev && \
+    npm cache clean --force
+
+COPY --from=builder /app/dist ./dist
+
+CMD [ "dist/lambda.handler" ]
+
+# Production stage. Keep this last so it remains the default target.
+FROM node:24-slim AS production
 
 # Create non-root user with numeric UID for portability
 # UID 10001 is commonly used for containerized apps

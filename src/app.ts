@@ -1,4 +1,4 @@
-import Fastify from "fastify";
+import Fastify, { FastifyReply, FastifyRequest } from "fastify";
 import compress from "@fastify/compress";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -10,8 +10,14 @@ import { GoCDClient } from "@/client/gocd-client.js";
 import { createServer } from "@/server.js";
 import { runWithRequestToken } from "@/request-context.js";
 import { debug } from "@/utils/debug.js";
+import packageJson from "../package.json" with { type: "json" };
 
 const DEFAULT_SESSION_TTL_MS = 30 * 60 * 1000;
+
+interface AppOptions {
+    stateless?: boolean;
+    sessionTtlMs?: number;
+}
 
 interface McpSession {
     server: Server;
@@ -20,7 +26,41 @@ interface McpSession {
     timeout?: NodeJS.Timeout;
 }
 
-export async function createApp(client: GoCDClient, sessionTtlMs = DEFAULT_SESSION_TTL_MS) {
+async function handleTransportRequest(
+    transport: StreamableHTTPServerTransport,
+    request: FastifyRequest,
+    reply: FastifyReply,
+) {
+    await transport.handleRequest(request.raw, reply.raw, request.body);
+    debug.http("MCP request completed: %s %s", request.method, request.url);
+}
+
+async function handleStatelessRequest(client: GoCDClient, request: FastifyRequest, reply: FastifyReply) {
+    if (request.method !== "POST") {
+        reply
+            .code(405)
+            .header("Allow", "POST")
+            .send({
+                jsonrpc: "2.0",
+                error: { code: -32000, message: "Method not allowed. Stateless MCP supports POST only." },
+                id: null,
+            });
+        return;
+    }
+
+    const mcpServer = createServer(client);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+
+    try {
+        await mcpServer.connect(transport);
+        await handleTransportRequest(transport, request, reply);
+    } finally {
+        await mcpServer.close();
+    }
+}
+
+export async function createApp(client: GoCDClient, options: AppOptions = {}) {
+    const { stateless = false, sessionTtlMs = DEFAULT_SESSION_TTL_MS } = options;
     const fastify = Fastify({ logger: false });
     const sessions = new Map<string, McpSession>();
 
@@ -81,16 +121,101 @@ export async function createApp(client: GoCDClient, sessionTtlMs = DEFAULT_SESSI
         return complete;
     };
 
+    const handleSessionRequest = async (
+        request: FastifyRequest,
+        reply: FastifyReply,
+        sessionId: string | undefined,
+    ) => {
+        let completeRequest: (() => void) | undefined;
+        let transport: StreamableHTTPServerTransport | undefined;
+        const scheduleInitialExpiration = () => {
+            if (!sessionId && transport?.sessionId) {
+                scheduleExpiration(transport.sessionId);
+            }
+        };
+        reply.raw.once("finish", scheduleInitialExpiration);
+        reply.raw.once("close", scheduleInitialExpiration);
+        try {
+            const session = sessionId ? sessions.get(sessionId) : undefined;
+            transport = session?.transport;
+            if (sessionId && session) {
+                completeRequest = trackSessionRequest(sessionId, session, request.method, reply.raw);
+            }
+
+            if (!transport) {
+                const isInitRequest = request.method === "POST" && castArray(request.body).some(isInitializeRequest);
+
+                if (!isInitRequest && sessionId) {
+                    debug.session("Session not found: %s - client should reinitialize", sessionId);
+                    reply.code(404).send({
+                        jsonrpc: "2.0",
+                        error: { code: -32000, message: "Session not found. Please reinitialize." },
+                        id: null,
+                    });
+                    return;
+                }
+
+                let sessionIdForServer: string | undefined;
+                let sessionForServer: McpSession | undefined;
+                const mcpServer = createServer(client, {
+                    onToolStart: () => {
+                        if (!sessionForServer) {
+                            return;
+                        }
+
+                        beginSessionActivity(sessionForServer);
+                    },
+                    onToolEnd: () => {
+                        if (!sessionForServer || !sessionIdForServer) {
+                            return;
+                        }
+
+                        endSessionActivity(sessionIdForServer, sessionForServer);
+                    },
+                });
+                const newTransport = new StreamableHTTPServerTransport({
+                    sessionIdGenerator: () => randomUUID(),
+                    onsessioninitialized: (id) => {
+                        debug.session("Session initialized: %s", id);
+                        console.error(`MCP session initialized: ${id}`);
+                        const session = { server: mcpServer, transport: newTransport, activeRequests: 0 };
+                        sessionIdForServer = id;
+                        sessionForServer = session;
+                        sessions.set(id, session);
+                    },
+                    onsessionclosed: async (id) => {
+                        debug.session("Session closed: %s", id);
+                        console.error(`MCP session closed: ${id}`);
+                        await expireSession(id);
+                    },
+                });
+                transport = newTransport;
+
+                await mcpServer.connect(newTransport);
+                debug.session("New transport created and connected");
+            }
+
+            await handleTransportRequest(transport, request, reply);
+        } catch (error) {
+            completeRequest?.();
+            throw error;
+        } finally {
+            if (request.method !== "GET") {
+                completeRequest?.();
+            }
+        }
+    };
+
     fastify.addHook("onSend", async (_request, reply) => {
         reply.removeHeader("X-Powered-By");
     });
 
     fastify.all("/mcp", async (request, reply) => {
         const authHeader = request.headers.authorization;
-        const match = authHeader?.match(/^Bearer\s+(.+)$/i);
+        const token = authHeader?.match(/^Bearer\s+(.+)$/i)?.[1];
         const sessionId = request.headers["mcp-session-id"] as string | undefined;
 
-        if (!match) {
+        if (!token) {
             reply
                 .code(401)
                 .header("WWW-Authenticate", 'Bearer realm="gocd-mcp"')
@@ -103,96 +228,19 @@ export async function createApp(client: GoCDClient, sessionTtlMs = DEFAULT_SESSI
         }
 
         debug.http("MCP request received: %s %s (sessionId: %s)", request.method, request.url, sessionId ?? "none");
-        return runWithRequestToken(match[1], async () => {
-            let completeRequest: (() => void) | undefined;
-            let transport: StreamableHTTPServerTransport | undefined;
-            const scheduleInitialExpiration = () => {
-                if (!sessionId && transport?.sessionId) {
-                    scheduleExpiration(transport.sessionId);
-                }
-            };
-            reply.raw.once("finish", scheduleInitialExpiration);
-            reply.raw.once("close", scheduleInitialExpiration);
-            try {
-                const session = sessionId ? sessions.get(sessionId) : undefined;
-                transport = session?.transport;
-                if (sessionId && session) {
-                    completeRequest = trackSessionRequest(sessionId, session, request.method, reply.raw);
-                }
-
-                if (!transport) {
-                    const isInitRequest =
-                        request.method === "POST" && castArray(request.body).some(isInitializeRequest);
-
-                    if (!isInitRequest && sessionId) {
-                        debug.session("Session not found: %s - client should reinitialize", sessionId);
-                        reply.code(404).send({
-                            jsonrpc: "2.0",
-                            error: { code: -32000, message: "Session not found. Please reinitialize." },
-                            id: null,
-                        });
-                        return;
-                    }
-
-                    let sessionIdForServer: string | undefined;
-                    let sessionForServer: McpSession | undefined;
-                    const mcpServer = createServer(client, {
-                        onToolStart: () => {
-                            if (!sessionForServer) {
-                                return;
-                            }
-
-                            beginSessionActivity(sessionForServer);
-                        },
-                        onToolEnd: () => {
-                            if (!sessionForServer || !sessionIdForServer) {
-                                return;
-                            }
-
-                            endSessionActivity(sessionIdForServer, sessionForServer);
-                        },
-                    });
-                    transport = new StreamableHTTPServerTransport({
-                        sessionIdGenerator: () => randomUUID(),
-                        onsessioninitialized: (id) => {
-                            debug.session("Session initialized: %s", id);
-                            console.error(`MCP session initialized: ${id}`);
-                            const session = { server: mcpServer, transport: transport!, activeRequests: 0 };
-                            sessionIdForServer = id;
-                            sessionForServer = session;
-                            sessions.set(id, session);
-                        },
-                        onsessionclosed: async (id) => {
-                            debug.session("Session closed: %s", id);
-                            console.error(`MCP session closed: ${id}`);
-                            await expireSession(id);
-                        },
-                    });
-
-                    await mcpServer.connect(transport);
-                    debug.session("New transport created and connected");
-                }
-
-                await transport.handleRequest(request.raw, reply.raw, request.body);
-                debug.http("MCP request completed: %s %s", request.method, request.url);
-            } catch (error) {
-                completeRequest?.();
-                throw error;
-            } finally {
-                if (request.method !== "GET") {
-                    completeRequest?.();
-                }
+        return runWithRequestToken(token, async () => {
+            if (stateless) {
+                await handleStatelessRequest(client, request, reply);
+                return;
             }
+
+            await handleSessionRequest(request, reply, sessionId);
         });
     });
 
-    fastify.addHook("onClose", async () => {
-        await Promise.all([...sessions.keys()].map(expireSession));
-    });
+    fastify.addHook("onClose", () => Promise.all([...sessions.keys()].map(expireSession)));
 
-    fastify.get("/health", async () => {
-        return { status: "ok", service: "gocd-mcp" };
-    });
+    fastify.get("/health", () => ({ status: "ok", service: "gocd-mcp", version: packageJson.version }));
 
     return fastify;
 }
