@@ -12,9 +12,9 @@ export async function handleToolCall(
     token: string,
     toolName: string,
     args: Record<string, unknown>,
+    signal?: AbortSignal,
 ): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
-    // Create a token-bound client to simplify API calls
-    const boundClient = client.withToken(token);
+    const boundClient = client.withToken(token, signal);
 
     if (pipelineTools.some((tool) => tool.name === toolName)) {
         debug.tools("Dispatching to pipeline handler: %s", toolName);
