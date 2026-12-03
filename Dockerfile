@@ -21,7 +21,8 @@ FROM public.ecr.aws/lambda/nodejs:24 AS lambda
 WORKDIR ${LAMBDA_TASK_ROOT}
 
 COPY package*.json ./
-RUN npm ci --omit=dev &&     npm cache clean --force
+RUN npm ci --omit=dev && \
+    npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 

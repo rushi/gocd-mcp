@@ -9,6 +9,5 @@ const client = new GoCDClient(config.gocd);
 const app = await createApp(client, { stateless: true });
 
 export const handler = awsLambdaFastify<APIGatewayProxyEventV2>(app, {
-    callbackWaitsForEmptyEventLoop: false,
     decorateRequest: false,
 });

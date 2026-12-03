@@ -34,3 +34,10 @@ For an `UNAUTHORIZED` error:
 3. Confirm GoCD is version 19.8.0 or later.
 4. Check the pipeline, stage, and job names.
 5. For TLS errors, see [Self-signed certificates](configuration.md#self-signed-certificates).
+
+## Lambda returns 502 for a large response
+
+Buffered Lambda responses are limited to 6 MB. `get_job_console` and `get_job_artifact` return full content, and JSON encoding can push a response over the limit.
+
+1. Use a smaller artifact or `analyze_job_failures` for failure analysis with a capped console-log tail.
+2. Use the Fastify deployment when you need full large logs or artifacts.

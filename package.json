@@ -12,7 +12,7 @@
     "start": "dotenv -e .env -- node dist/index.js",
     "dev": "dotenv -e .env -- tsx src/index.ts",
     "build": "tsc && tsc-alias",
-    "docker:build": "docker build --pull -t gocd-mcp .",
+    "docker:build": "docker build -t gocd-mcp .",
     "docker:build:lambda": "docker build --pull --target lambda -t gocd-mcp-lambda .",
     "docker:logs": "docker logs -f gocd-mcp",
     "format": "prettier --write -l src",

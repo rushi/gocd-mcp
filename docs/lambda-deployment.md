@@ -48,7 +48,7 @@ The Lambda target runs the existing Fastify app through `@fastify/aws-lambda`. E
       --invoke-mode BUFFERED
     ```
 
-    `NONE` makes the URL public. The app still requires every `/mcp` request to supply `Authorization: Bearer YOUR_GOCD_API_TOKEN`. Add the public Function URL permission when using this mode:
+    `NONE` makes the URL public. The app still requires every `/mcp` request to supply `Authorization: Bearer YOUR_GOCD_API_TOKEN`. Add both public Function URL permissions when using this mode:
 
     ```bash
     aws lambda add-permission \
@@ -57,9 +57,18 @@ The Lambda target runs the existing Fastify app through `@fastify/aws-lambda`. E
       --action lambda:InvokeFunctionUrl \
       --principal '*' \
       --function-url-auth-type NONE
+
+    aws lambda add-permission \
+      --function-name gocd-mcp \
+      --statement-id public-function-url-invoke \
+      --action lambda:InvokeFunction \
+      --principal '*' \
+      --invoked-via-function-url
     ```
 
     Do not configure a shared GoCD token on the function.
+
+    Buffered Lambda responses are limited to 6 MB. `get_job_console` and `get_job_artifact` return full content without a cap. Large logs or artifacts can exceed the limit and produce a 502 response. Use the Fastify deployment for large responses, or use `analyze_job_failures` for failure analysis with a capped console-log tail.
 
 5. Read the Function URL and verify health and MCP initialization.
 

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { ServerResponse } from "node:http";
 import { FastifyInstance } from "fastify";
 import nock from "nock";
 import { GoCDClient } from "@/client/gocd-client.js";
 import { createApp } from "@/app.js";
-import { getCurrentToken } from "@/request-context.js";
 
 const apps: FastifyInstance[] = [];
 const initializeBody = {
@@ -264,13 +264,19 @@ describe("stateless MCP mode", () => {
             headers: { ...getMcpHeaders("token-a"), "content-type": "application/json" },
             payload: { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
         });
+        const tokenlessResponse = await app.inject({
+            method: "POST",
+            url: "/mcp",
+            headers: { ...getMcpHeaders(), "content-type": "application/json" },
+            payload: { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+        });
 
         expect(initialized.statusCode).toBe(200);
         expect(initialized.headers["mcp-session-id"]).toBeUndefined();
         expect(initialized.headers["content-type"]).toContain("application/json");
         expect(toolsList.statusCode).toBe(200);
         expect(toolsList.json().result.tools.length).toBeGreaterThan(0);
-        expect(getCurrentToken()).toBeUndefined();
+        expect(tokenlessResponse.statusCode).toBe(401);
     });
 
     it.each(["GET", "DELETE"] as const)("rejects stateless %s requests without opening a stream", async (method) => {
@@ -300,6 +306,30 @@ describe("stateless MCP mode", () => {
             expect(response.statusCode).toBe(status);
             expect(close).toHaveBeenCalledTimes(1);
         } finally {
+            close.mockRestore();
+        }
+    });
+
+    it("closes the per-request server when request handling rejects", async () => {
+        const app = await createTestApp({} as GoCDClient, { stateless: true });
+        const close = vi.spyOn(Server.prototype, "close");
+        const handleRequest = vi
+            .spyOn(StreamableHTTPServerTransport.prototype, "handleRequest")
+            .mockRejectedValueOnce(new Error("boom"));
+
+        try {
+            const response = await app.inject({
+                method: "POST",
+                url: "/mcp",
+                headers: { ...getMcpHeaders("token-a"), "content-type": "application/json" },
+                payload: initializeBody,
+            });
+
+            expect(response.statusCode).toBe(500);
+            expect(handleRequest).toHaveBeenCalledTimes(1);
+            expect(close).toHaveBeenCalledTimes(1);
+        } finally {
+            handleRequest.mockRestore();
             close.mockRestore();
         }
     });
