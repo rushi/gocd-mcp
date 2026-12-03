@@ -32,7 +32,10 @@ export const getPipelineInstanceSchema = z.object({
 
 export const triggerPipelineSchema = z.object({
     pipelineName: z.string().describe("Name of the pipeline to trigger"),
-    environmentVariables: z.record(z.string()).optional().describe("Environment variables to set for this run"),
+    environmentVariables: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe("Environment variables to set for this run"),
     updateMaterials: z.boolean().optional().describe("Whether to update materials before running (default: true)"),
 });
 
