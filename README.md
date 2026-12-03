@@ -4,7 +4,7 @@ An MCP (Model Context Protocol) server that exposes the [GoCD](https://www.gocd.
 
 ## Quick start
 
-You need Node.js `^24.22.1` or `>=26.12.1`, and GoCD 19.8.0 or later.
+You need Node.js `^24.22.1` or `>=26.12.1`, and GoCD 19.8.0 or later. Stage tools need GoCD 20.9.0 and `get_pipeline_config` needs 20.8.0; [Development](docs/development.md#gocd-api-compatibility) lists each tool's minimum.
 
 1. Install dependencies.
 
