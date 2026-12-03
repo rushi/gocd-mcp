@@ -60,8 +60,14 @@ export interface Modification {
     emailAddress: string | null;
 }
 
+export interface PipelineHistoryResponse {
+    _links?: HalLinks;
+    pipelines: PipelineInstance[];
+}
+
 export interface PipelineHistory {
     pipelines: PipelineInstance[];
+    nextCursor?: number;
 }
 
 // Stage Types
@@ -118,6 +124,13 @@ export interface Pagination {
     offset: number;
     total: number;
     pageSize: number;
+}
+
+/** Offset pagination as material modifications (v2) and agent job history (v1) send it. */
+export interface ApiPagination {
+    offset: number;
+    total: number;
+    page_size: number;
 }
 
 // Dashboard Types (for listing pipelines)
@@ -237,7 +250,7 @@ export interface MaterialModification {
 
 export interface MaterialModifications {
     modifications: MaterialModification[];
-    pagination: Pagination;
+    pagination: ApiPagination;
 }
 
 export interface MaterialModificationsResponse {
@@ -293,7 +306,7 @@ export interface AgentJobRunHistoryOptions {
 
 export interface AgentJobRunHistory {
     jobs: GocdDocument[];
-    pagination: Pagination;
+    pagination: ApiPagination;
 }
 
 // Artifact Store Types (Accept v1)

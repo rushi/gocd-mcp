@@ -12,6 +12,7 @@ import {
     PipelineStatus,
     PipelineInstance,
     PipelineHistory,
+    PipelineHistoryResponse,
     StageInstance,
     JobHistory,
     JobInstance,
@@ -277,7 +278,9 @@ export class BoundGoCDClient {
 
     async getPipelineHistory(name: string, pageSize?: number, after?: number): Promise<PipelineHistory> {
         const path = appendQuery(`/pipelines/${encodeURIComponent(name)}/history`, { page_size: pageSize, after });
-        return this.get<PipelineHistory>(path, "v1");
+        const { _links, pipelines } = await this.get<PipelineHistoryResponse>(path, "v1", { keepRootLinks: true });
+
+        return { pipelines, nextCursor: getCursorParam(_links?.next?.href, "after") };
     }
 
     async getPipelineInstance(name: string, counter: number): Promise<PipelineInstance> {

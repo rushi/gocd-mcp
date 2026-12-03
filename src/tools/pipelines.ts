@@ -22,7 +22,7 @@ export const getPipelineHistorySchema = z.object({
         .max(100)
         .optional()
         .describe("Number of results per page, between 10 and 100 (default: 10)"),
-    after: z.number().optional().describe("Pipeline counter to start after (for pagination)"),
+    after: z.number().optional().describe("Cursor from a previous response's nextCursor, for older runs"),
 });
 
 export const getPipelineInstanceSchema = z.object({
@@ -78,7 +78,7 @@ export const pipelineTools: ToolDefinition[] = [
     {
         name: "get_pipeline_history",
         description:
-            "Get the run history of a pipeline with pagination support. Use this to see recent pipeline runs, find the latest run, check historical results, or identify patterns in failures. Shows run numbers (counters), results, and stage information for each run. Essential for finding a specific pipeline run to investigate.",
+            "Get the run history of a pipeline with pagination support. Use this to see recent pipeline runs, find the latest run, check historical results, or identify patterns in failures. Shows run numbers (counters), results, and stage information for each run. Essential for finding a specific pipeline run to investigate. Paginate with the nextCursor value as `after`.",
         schema: getPipelineHistorySchema,
     },
     {

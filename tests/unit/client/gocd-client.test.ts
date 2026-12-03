@@ -48,6 +48,17 @@ describe("GocdClient API Endpoints", () => {
     });
 
     describe("getPipelineHistory()", () => {
+        it("returns the next-page cursor from _links and drops the links block", async () => {
+            const next = "https://gocd.example.com/go/api/pipelines/build-pipeline/history?after=235744";
+            nock("https://gocd.example.com")
+                .get("/go/api/pipelines/build-pipeline/history")
+                .reply(200, { _links: { next: { href: next } }, pipelines: [] });
+
+            const history = await bound.getPipelineHistory("build-pipeline");
+
+            expect(history).toEqual({ pipelines: [], nextCursor: 235744 });
+        });
+
         it("should fetch pipeline history with default parameters", async () => {
             nock("https://gocd.example.com")
                 .get("/go/api/pipelines/build-pipeline/history")
