@@ -31,20 +31,21 @@ codex mcp list
 
 ## GitHub Copilot in VS Code
 
-1. Open VS Code Settings (JSON).
-2. Add the MCP server configuration.
+Add the server to `~/.copilot/mcp-config.json` (or `$COPILOT_HOME/mcp-config.json`). For a team, put the same entry in `.mcp.json` at the workspace root.
 
 ```json
 {
-    "github.copilot.chat.mcp.servers": {
+    "mcpServers": {
         "gocd": {
+            "type": "http",
             "url": "https://your-mcp-server-domain.com/mcp",
             "headers": {
-                "Authorization": "Bearer YOUR_GOCD_API_TOKEN"
-            }
+                "Authorization": "Bearer ${GOCD_API_TOKEN}"
+            },
+            "tools": ["*"]
         }
     }
 }
 ```
 
-Replace the URL and token with your values. For local development, use `http://localhost:3000/mcp`.
+Set `GOCD_API_TOKEN` in the environment VS Code runs in, so the token stays out of the file. Use the braced `${GOCD_API_TOKEN}` form: VS Code reads a bare `$GOCD_API_TOKEN` as literal text. Replace the URL with your server URL. For local development, use `http://localhost:3000/mcp`.

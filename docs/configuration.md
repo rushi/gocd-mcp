@@ -44,8 +44,10 @@ For Lambda, see [CA certificates](lambda-deployment.md#ca-certificates).
 Enable all debug logs:
 
 ```bash
-DEBUG=gocd-mcp:* npm run dev
+DEBUG=gocd-mcp:* LOG_LEVEL=debug npm run dev
 ```
+
+`DEBUG` controls the `gocd-mcp:*` namespaces. The GoCD client logs through Pino at `LOG_LEVEL`, which defaults to `info`, so its request, response, and dashboard entries appear only with `LOG_LEVEL=debug`.
 
 Enable selected namespaces:
 
