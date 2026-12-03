@@ -33,6 +33,16 @@ const logger = pino(
     process.stderr,
 );
 
+function createGocdApiError(error: HTTPError, path: string): GocdApiError {
+    const { body, statusCode, statusMessage } = error.response;
+    return new GocdApiError(
+        statusCode,
+        statusMessage || "Unknown error",
+        path,
+        isString(body) ? body : JSON.stringify(body),
+    );
+}
+
 /**
  * A token-bound client instance where all methods are pre-bound with a specific GoCD API token.
  * This type represents the return value of GoCDClient.withToken()
@@ -196,12 +206,7 @@ export class GoCDClient {
                     },
                     "HTTP error occurred",
                 );
-                throw new GocdApiError(
-                    error.response.statusCode,
-                    error.response.statusMessage || "Unknown error",
-                    normalizedPath,
-                    error.response.body as string,
-                );
+                throw createGocdApiError(error, normalizedPath);
             }
 
             logger.error({ error, path: normalizedPath }, "Request failed");
@@ -363,6 +368,23 @@ export class GoCDClient {
         return this.get<JobInstance>(token, url, "v1");
     }
 
+    private async getFile(token: string, path: string): Promise<string> {
+        try {
+            const response = await this.client.get(path, {
+                headers: { Authorization: `Bearer ${token}` },
+                prefixUrl: `${this.baseUrl}/go`,
+                responseType: "text",
+            });
+            return response.body;
+        } catch (error) {
+            if (error instanceof HTTPError) {
+                throw createGocdApiError(error, path);
+            }
+
+            throw error;
+        }
+    }
+
     async getJobConsoleLog(
         token: string,
         pipeline: string,
@@ -372,16 +394,7 @@ export class GoCDClient {
         job: string,
     ): Promise<string> {
         const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}/cruise-output/console.log`;
-
-        try {
-            const response = await this.client.get(path, {
-                headers: { Authorization: `Bearer ${token}` },
-                prefixUrl: `${this.baseUrl}/go`,
-            });
-            return response.body;
-        } catch (error) {
-            throw new Error(`Failed to fetch console log: ${(error as Error).message}`);
-        }
+        return this.getFile(token, path);
     }
 
     async listJobArtifacts(
@@ -393,17 +406,8 @@ export class GoCDClient {
         job: string,
     ): Promise<ArtifactFile[]> {
         const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}.json`;
-
-        try {
-            const response = await this.client.get(path, {
-                headers: { Authorization: `Bearer ${token}` },
-                prefixUrl: `${this.baseUrl}/go`,
-                responseType: "json",
-            });
-            return response.body as ArtifactFile[];
-        } catch (error) {
-            throw new Error(`Failed to list artifacts: ${(error as Error).message}`);
-        }
+        const body = await this.getFile(token, path);
+        return JSON.parse(body) as ArtifactFile[];
     }
 
     async getJobArtifact(
@@ -416,16 +420,7 @@ export class GoCDClient {
         artifactPath: string,
     ): Promise<string> {
         const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}/${artifactPath}`;
-
-        try {
-            const response = await this.client.get(path, {
-                headers: { Authorization: `Bearer ${token}` },
-                prefixUrl: `${this.baseUrl}/go`,
-            });
-            return response.body;
-        } catch (error) {
-            throw new Error(`Failed to fetch artifact: ${(error as Error).message}`);
-        }
+        return this.getFile(token, path);
     }
 
     async parseJUnitXml(
