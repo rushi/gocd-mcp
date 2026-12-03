@@ -18,8 +18,14 @@ function createToolSignal(source: AbortSignal) {
     return { signal, cleanup };
 }
 
-export function createServer(client: GoCDClient): Server {
+interface ToolLifecycle {
+    onToolStart?: () => void;
+    onToolEnd?: () => void;
+}
+
+export function createServer(client: GoCDClient, lifecycle: ToolLifecycle = {}): Server {
     debug.server("Creating MCP server v%s", packageJson.version);
+    const { onToolStart, onToolEnd } = lifecycle;
     const server = new Server({ name: "gocd-mcp", version: packageJson.version }, { capabilities: { tools: {} } });
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -46,6 +52,7 @@ export function createServer(client: GoCDClient): Server {
         }
 
         const { signal, cleanup } = createToolSignal(extra.signal);
+        onToolStart?.();
         try {
             const result = await handleToolCall(client, token, name, (args as Record<string, unknown>) || {}, signal);
             signal.throwIfAborted();
@@ -53,6 +60,7 @@ export function createServer(client: GoCDClient): Server {
             return result;
         } finally {
             cleanup();
+            onToolEnd?.();
         }
     });
 

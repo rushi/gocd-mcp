@@ -1,9 +1,11 @@
-let currentRequestToken: string | undefined;
+import { AsyncLocalStorage } from "node:async_hooks";
 
-export function setCurrentToken(token?: string) {
-    currentRequestToken = token;
+const requestTokens = new AsyncLocalStorage<string>();
+
+export function runWithRequestToken<T>(token: string, callback: () => T): T {
+    return requestTokens.run(token, callback);
 }
 
 export function getCurrentToken() {
-    return currentRequestToken;
+    return requestTokens.getStore();
 }
