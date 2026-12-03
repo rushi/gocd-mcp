@@ -1,7 +1,7 @@
 import { isPlainObject, isString } from "lodash-es";
 
 const LINKS_KEY = "_links";
-const URL_USERINFO = /([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@"]{1,256}@/gi;
+const URL_USERINFO = /([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#"]+@/gi;
 const DROPPED_KEYS = new Set([LINKS_KEY, "encrypted_password", "encrypted_value"]);
 
 /** GoCD config, console logs, and error bodies carry repo URLs as `https://user:token@host`; masks the userinfo. */

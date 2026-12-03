@@ -15,6 +15,22 @@ describe("redactUrlCredentials()", () => {
         expect(redactUrlCredentials(input)).toBe(`URL: ${MASKED_URL}, Branch: main; mirror ssh://***@host/repo`);
     });
 
+    it("masks through the last @ of the authority when the password contains @", () => {
+        expect(redactUrlCredentials("https://bot:p@ss@word@host/repo")).toBe("https://***@host/repo");
+    });
+
+    it("masks passwords of any length", () => {
+        const password = "a".repeat(300);
+
+        expect(redactUrlCredentials(`https://bot:${password}@host/repo`)).toBe("https://***@host/repo");
+    });
+
+    it("leaves an @ in the path, query, or fragment alone", () => {
+        const input = "https://host/users/@me?email=a@b.com#ref@x";
+
+        expect(redactUrlCredentials(input)).toBe(input);
+    });
+
     it("leaves URLs without userinfo and plain emails alone", () => {
         const input = "https://github.com/xola/x by Dev <dev@example.com>";
 
@@ -26,6 +42,14 @@ describe("redactUrlCredentials()", () => {
         const startedAt = performance.now();
 
         expect(redactUrlCredentials(`${line}://x`)).toBe(`${line}://x`);
+        expect(performance.now() - startedAt).toBeLessThan(500);
+    });
+
+    it("stays fast on a 2 MB authority with no @", () => {
+        const input = `https://${"a".repeat(2_000_000)}`;
+        const startedAt = performance.now();
+
+        expect(redactUrlCredentials(input)).toBe(input);
         expect(performance.now() - startedAt).toBeLessThan(500);
     });
 });
