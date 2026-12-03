@@ -15,7 +15,13 @@ export const getPipelineStatusSchema = z.object({
 
 export const getPipelineHistorySchema = z.object({
     pipelineName: z.string().describe("Name of the pipeline"),
-    pageSize: z.number().optional().describe("Number of results per page (default: 10)"),
+    pageSize: z
+        .number()
+        .int()
+        .min(10)
+        .max(100)
+        .optional()
+        .describe("Number of results per page, between 10 and 100 (default: 10)"),
     after: z.number().optional().describe("Pipeline counter to start after (for pagination)"),
 });
 
@@ -70,7 +76,12 @@ export const pipelineTools = [
             type: "object" as const,
             properties: {
                 pipelineName: { type: "string", description: "Name of the pipeline" },
-                pageSize: { type: "number", description: "Number of results per page (default: 10)" },
+                pageSize: {
+                    type: "integer",
+                    minimum: 10,
+                    maximum: 100,
+                    description: "Number of results per page, between 10 and 100 (default: 10)",
+                },
                 after: {
                     type: "number",
                     description: "Pipeline counter to start after (for pagination)",

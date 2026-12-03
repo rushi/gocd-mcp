@@ -1,0 +1,198 @@
+import Fastify from "fastify";
+import compress from "@fastify/compress";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { castArray } from "lodash-es";
+import { randomUUID } from "crypto";
+import { ServerResponse } from "node:http";
+import { GoCDClient } from "@/client/gocd-client.js";
+import { createServer } from "@/server.js";
+import { runWithRequestToken } from "@/request-context.js";
+import { debug } from "@/utils/debug.js";
+
+const DEFAULT_SESSION_TTL_MS = 30 * 60 * 1000;
+
+interface McpSession {
+    server: Server;
+    transport: StreamableHTTPServerTransport;
+    activeRequests: number;
+    timeout?: NodeJS.Timeout;
+}
+
+export async function createApp(client: GoCDClient, sessionTtlMs = DEFAULT_SESSION_TTL_MS) {
+    const fastify = Fastify({ logger: false });
+    const sessions = new Map<string, McpSession>();
+
+    await fastify.register(compress, { encodings: ["gzip", "deflate"] });
+
+    const expireSession = async (id: string) => {
+        const session = sessions.get(id);
+        if (!session) {
+            return;
+        }
+
+        sessions.delete(id);
+        clearTimeout(session.timeout);
+        await session.server.close();
+    };
+    const scheduleExpiration = (id: string) => {
+        const session = sessions.get(id);
+        if (!session) {
+            return;
+        }
+
+        if (session.activeRequests > 0) {
+            return;
+        }
+
+        clearTimeout(session.timeout);
+        session.timeout = setTimeout(() => {
+            void expireSession(id).catch((error) => console.error("Failed to expire MCP session:", error));
+        }, sessionTtlMs);
+        session.timeout.unref();
+    };
+    const beginSessionActivity = (session: McpSession) => {
+        session.activeRequests++;
+        clearTimeout(session.timeout);
+    };
+    const endSessionActivity = (id: string, session: McpSession) => {
+        session.activeRequests--;
+        scheduleExpiration(id);
+    };
+    const trackSessionRequest = (id: string, session: McpSession, method: string, response: ServerResponse) => {
+        beginSessionActivity(session);
+        let isComplete = false;
+        const complete = () => {
+            if (isComplete) {
+                return;
+            }
+
+            isComplete = true;
+            endSessionActivity(id, session);
+            response.removeListener("finish", complete);
+            response.removeListener("close", complete);
+        };
+        if (method === "GET") {
+            response.once("finish", complete);
+            response.once("close", complete);
+        }
+
+        return complete;
+    };
+
+    fastify.addHook("onSend", async (_request, reply) => {
+        reply.removeHeader("X-Powered-By");
+    });
+
+    fastify.all("/mcp", async (request, reply) => {
+        const authHeader = request.headers.authorization;
+        const match = authHeader?.match(/^Bearer\s+(.+)$/i);
+        const sessionId = request.headers["mcp-session-id"] as string | undefined;
+
+        if (!match) {
+            reply
+                .code(401)
+                .header("WWW-Authenticate", 'Bearer realm="gocd-mcp"')
+                .send({
+                    jsonrpc: "2.0",
+                    error: { code: -32001, message: "Bearer token required" },
+                    id: null,
+                });
+            return;
+        }
+
+        debug.http("MCP request received: %s %s (sessionId: %s)", request.method, request.url, sessionId ?? "none");
+        return runWithRequestToken(match[1], async () => {
+            let completeRequest: (() => void) | undefined;
+            let transport: StreamableHTTPServerTransport | undefined;
+            const scheduleInitialExpiration = () => {
+                if (!sessionId && transport?.sessionId) {
+                    scheduleExpiration(transport.sessionId);
+                }
+            };
+            reply.raw.once("finish", scheduleInitialExpiration);
+            reply.raw.once("close", scheduleInitialExpiration);
+            try {
+                const session = sessionId ? sessions.get(sessionId) : undefined;
+                transport = session?.transport;
+                if (sessionId && session) {
+                    completeRequest = trackSessionRequest(sessionId, session, request.method, reply.raw);
+                }
+
+                if (!transport) {
+                    const isInitRequest =
+                        request.method === "POST" && castArray(request.body).some(isInitializeRequest);
+
+                    if (!isInitRequest && sessionId) {
+                        debug.session("Session not found: %s - client should reinitialize", sessionId);
+                        reply.code(404).send({
+                            jsonrpc: "2.0",
+                            error: { code: -32000, message: "Session not found. Please reinitialize." },
+                            id: null,
+                        });
+                        return;
+                    }
+
+                    let sessionIdForServer: string | undefined;
+                    let sessionForServer: McpSession | undefined;
+                    const mcpServer = createServer(client, {
+                        onToolStart: () => {
+                            if (!sessionForServer) {
+                                return;
+                            }
+
+                            beginSessionActivity(sessionForServer);
+                        },
+                        onToolEnd: () => {
+                            if (!sessionForServer || !sessionIdForServer) {
+                                return;
+                            }
+
+                            endSessionActivity(sessionIdForServer, sessionForServer);
+                        },
+                    });
+                    transport = new StreamableHTTPServerTransport({
+                        sessionIdGenerator: () => randomUUID(),
+                        onsessioninitialized: (id) => {
+                            debug.session("Session initialized: %s", id);
+                            console.error(`MCP session initialized: ${id}`);
+                            const session = { server: mcpServer, transport: transport!, activeRequests: 0 };
+                            sessionIdForServer = id;
+                            sessionForServer = session;
+                            sessions.set(id, session);
+                        },
+                        onsessionclosed: async (id) => {
+                            debug.session("Session closed: %s", id);
+                            console.error(`MCP session closed: ${id}`);
+                            await expireSession(id);
+                        },
+                    });
+
+                    await mcpServer.connect(transport);
+                    debug.session("New transport created and connected");
+                }
+
+                await transport.handleRequest(request.raw, reply.raw, request.body);
+                debug.http("MCP request completed: %s %s", request.method, request.url);
+            } catch (error) {
+                completeRequest?.();
+                throw error;
+            } finally {
+                if (request.method !== "GET") {
+                    completeRequest?.();
+                }
+            }
+        });
+    });
+
+    fastify.addHook("onClose", async () => {
+        await Promise.all([...sessions.keys()].map(expireSession));
+    });
+
+    fastify.get("/health", async () => {
+        return { status: "ok", service: "gocd-mcp" };
+    });
+
+    return fastify;
+}

@@ -64,7 +64,7 @@ describe("Pipeline Tools", () => {
 
             expect(result.isError).toBeUndefined();
             expect(result.content[0].text).toBe(JSON.stringify(mockStatus, null, 2));
-            expect(mockBoundClient.getPipelineStatus).toHaveBeenCalledWith( "build-pipeline");
+            expect(mockBoundClient.getPipelineStatus).toHaveBeenCalledWith("build-pipeline");
         });
 
         it("should reject when pipelineName is missing", async () => {
@@ -100,11 +100,7 @@ describe("Pipeline Tools", () => {
 
             expect(result.isError).toBeUndefined();
             expect(result.content[0].text).toBe(JSON.stringify(mockHistory, null, 2));
-            expect(mockBoundClient.getPipelineHistory).toHaveBeenCalledWith(
-                "build-pipeline",
-                undefined,
-                undefined,
-            );
+            expect(mockBoundClient.getPipelineHistory).toHaveBeenCalledWith("build-pipeline", undefined, undefined);
         });
 
         it("should get pipeline history with pagination parameters", async () => {
@@ -119,7 +115,30 @@ describe("Pipeline Tools", () => {
             });
 
             expect(result.isError).toBeUndefined();
-            expect(mockBoundClient.getPipelineHistory).toHaveBeenCalledWith( "build-pipeline", 20, 10);
+            expect(mockBoundClient.getPipelineHistory).toHaveBeenCalledWith("build-pipeline", 20, 10);
+        });
+
+        it.each([3, 101])("should reject pageSize %i before calling GoCD", async (pageSize) => {
+            const result = await handlePipelineTool(mockBoundClient, "get_pipeline_history", {
+                pipelineName: "build-pipeline",
+                pageSize,
+            });
+
+            expect(result.isError).toBe(true);
+            expect(result.content[0].text).toContain("pageSize");
+            expect(mockBoundClient.getPipelineHistory).not.toHaveBeenCalled();
+        });
+
+        it.each([10, 100])("should accept pageSize boundary %i", async (pageSize) => {
+            vi.mocked(mockBoundClient.getPipelineHistory).mockResolvedValue({ pipelines: [] });
+
+            const result = await handlePipelineTool(mockBoundClient, "get_pipeline_history", {
+                pipelineName: "build-pipeline",
+                pageSize,
+            });
+
+            expect(result.isError).toBeUndefined();
+            expect(mockBoundClient.getPipelineHistory).toHaveBeenCalledWith("build-pipeline", pageSize, undefined);
         });
     });
 
@@ -152,7 +171,7 @@ describe("Pipeline Tools", () => {
 
             expect(result.isError).toBeUndefined();
             expect(result.content[0].text).toBe(JSON.stringify(mockInstance, null, 2));
-            expect(mockBoundClient.getPipelineInstance).toHaveBeenCalledWith( "build-pipeline", 42);
+            expect(mockBoundClient.getPipelineInstance).toHaveBeenCalledWith("build-pipeline", 42);
         });
 
         it("should reject when required parameters are missing", async () => {
@@ -177,7 +196,7 @@ describe("Pipeline Tools", () => {
             const response = JSON.parse(result.content[0].text);
             expect(response.success).toBe(true);
             expect(response.message).toContain("triggered");
-            expect(mockBoundClient.triggerPipeline).toHaveBeenCalledWith( "build-pipeline", {
+            expect(mockBoundClient.triggerPipeline).toHaveBeenCalledWith("build-pipeline", {
                 environmentVariables: undefined,
                 updateMaterials: undefined,
             });
@@ -192,7 +211,7 @@ describe("Pipeline Tools", () => {
             });
 
             expect(result.isError).toBeUndefined();
-            expect(mockBoundClient.triggerPipeline).toHaveBeenCalledWith( "build-pipeline", {
+            expect(mockBoundClient.triggerPipeline).toHaveBeenCalledWith("build-pipeline", {
                 environmentVariables: { KEY1: "value1", KEY2: "value2" },
                 updateMaterials: undefined,
             });
@@ -207,7 +226,7 @@ describe("Pipeline Tools", () => {
             });
 
             expect(result.isError).toBeUndefined();
-            expect(mockBoundClient.triggerPipeline).toHaveBeenCalledWith( "build-pipeline", {
+            expect(mockBoundClient.triggerPipeline).toHaveBeenCalledWith("build-pipeline", {
                 environmentVariables: undefined,
                 updateMaterials: false,
             });
@@ -226,7 +245,7 @@ describe("Pipeline Tools", () => {
             const response = JSON.parse(result.content[0].text);
             expect(response.success).toBe(true);
             expect(response.message).toContain("paused");
-            expect(mockBoundClient.pausePipeline).toHaveBeenCalledWith( "build-pipeline", undefined);
+            expect(mockBoundClient.pausePipeline).toHaveBeenCalledWith("build-pipeline", undefined);
         });
 
         it("should pause pipeline with reason", async () => {
@@ -238,7 +257,7 @@ describe("Pipeline Tools", () => {
             });
 
             expect(result.isError).toBeUndefined();
-            expect(mockBoundClient.pausePipeline).toHaveBeenCalledWith( "build-pipeline", "Maintenance window");
+            expect(mockBoundClient.pausePipeline).toHaveBeenCalledWith("build-pipeline", "Maintenance window");
         });
     });
 
@@ -254,7 +273,7 @@ describe("Pipeline Tools", () => {
             const response = JSON.parse(result.content[0].text);
             expect(response.success).toBe(true);
             expect(response.message).toContain("unpaused");
-            expect(mockBoundClient.unpausePipeline).toHaveBeenCalledWith( "build-pipeline");
+            expect(mockBoundClient.unpausePipeline).toHaveBeenCalledWith("build-pipeline");
         });
     });
 
