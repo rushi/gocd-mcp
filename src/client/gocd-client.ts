@@ -5,12 +5,14 @@ import qs from "qs";
 import { XMLParser } from "fast-xml-parser";
 import { GocdConfig } from "@/config.js";
 import { GocdApiError } from "@/utils/responses.js";
+import { redactUrlCredentials, sanitizeGocdJson } from "./sanitize.js";
 import { debug } from "@/utils/debug.js";
 import {
     Pipeline,
     PipelineStatus,
     PipelineInstance,
     PipelineHistory,
+    PipelineHistoryResponse,
     StageInstance,
     JobHistory,
     JobInstance,
@@ -23,7 +25,77 @@ import {
     JUnitTestCase,
     JUnitFailure,
     JUnitOutcomeNode,
+    StageHistory,
+    StageHistoryResponse,
+    GocdDocument,
+    PipelineGroupConfigResponse,
+    PipelineGroupsResponse,
+    PipelineGroupSummary,
+    MaterialConfig,
+    MaterialSummary,
+    MaterialsResponse,
+    MaterialModifications,
+    MaterialModificationsResponse,
+    AgentResponse,
+    AgentsResponse,
+    AgentSummary,
+    AgentJobRunHistory,
+    AgentJobRunHistoryOptions,
+    ArtifactStoresResponse,
 } from "./types.js";
+
+function getCursorParam(href: string | undefined, name: string): number | undefined {
+    if (isNil(href)) {
+        return undefined;
+    }
+
+    const value = new URL(href, "https://gocd.invalid").searchParams.get(name);
+    return isNil(value) ? undefined : Number(value);
+}
+
+function appendQuery(path: string, params: Record<string, string | number | undefined>): string {
+    const query = qs.stringify(params, { skipNulls: true });
+    return query ? `${path}?${query}` : path;
+}
+
+/** Joins path segments, URL-encoding each so pipeline, stage, and job names with spaces or slashes stay one segment. */
+function buildPath(...segments: Array<string | number>): string {
+    return segments.map((segment) => encodeURIComponent(segment)).join("/");
+}
+
+function summarizePipelineGroup({ name, pipelines, authorization }: PipelineGroupConfigResponse): PipelineGroupSummary {
+    return { name, pipelines: pipelines.map((pipeline) => pipeline.name), authorization };
+}
+
+function summarizeMaterial({ type, fingerprint, attributes }: MaterialConfig): MaterialSummary {
+    const { name, url, branch, pipeline, stage } = attributes;
+    return { type, fingerprint, name: name ?? undefined, url, branch, pipeline, stage };
+}
+
+function summarizeAgent(agent: AgentResponse): AgentSummary {
+    const { uuid, hostname, ip_address: ipAddress, operating_system: operatingSystem } = agent;
+    const { agent_config_state: configState, agent_state: agentState, build_state: buildState } = agent;
+    const { free_space: freeSpace, resources = [], environments = [] } = agent;
+    const { elastic_plugin_id: elasticPluginId, build_details: buildDetails } = agent;
+    const building = buildDetails
+        ? { pipeline: buildDetails.pipeline_name, stage: buildDetails.stage_name, job: buildDetails.job_name }
+        : undefined;
+
+    return {
+        uuid,
+        hostname,
+        building,
+        freeSpace,
+        ipAddress,
+        resources,
+        agentState,
+        buildState,
+        configState,
+        operatingSystem,
+        elasticPluginId,
+        environments: environments.map((environment) => environment.name),
+    };
+}
 
 const logger = pino(
     {
@@ -35,85 +107,18 @@ const logger = pino(
 
 function createGocdApiError(response: HTTPError["response"], path: string): GocdApiError {
     const { body, statusCode, statusMessage } = response;
-    const responseBody = isString(body) ? body : JSON.stringify(body);
+    const responseBody = isString(body) ? redactUrlCredentials(body) : JSON.stringify(sanitizeGocdJson(body));
 
     return new GocdApiError(statusCode, statusMessage || "Unknown error", path, responseBody);
 }
 
-/**
- * A token-bound client instance where all methods are pre-bound with a specific GoCD API token.
- * This type represents the return value of GoCDClient.withToken()
- */
-export type BoundGoCDClient = {
-    listPipelines(): Promise<Pipeline[]>;
-    getPipelineStatus(name: string): Promise<PipelineStatus>;
-    getPipelineHistory(name: string, pageSize?: number, after?: number): Promise<PipelineHistory>;
-    getPipelineInstance(name: string, counter: number): Promise<PipelineInstance>;
-    triggerPipeline(name: string, options?: TriggerOptions): Promise<{ success: boolean }>;
-    pausePipeline(name: string, reason?: string): Promise<{ success: boolean }>;
-    unpausePipeline(name: string): Promise<{ success: boolean }>;
-    getStageInstance(
-        pipelineName: string,
-        pipelineCounter: number,
-        stageName: string,
-        stageCounter: number,
-    ): Promise<StageInstance>;
-    triggerStage(pipelineName: string, pipelineCounter: number, stageName: string): Promise<{ success: boolean }>;
-    cancelStage(
-        pipelineName: string,
-        pipelineCounter: number,
-        stageName: string,
-        stageCounter: number,
-    ): Promise<{ success: boolean }>;
-    getJobHistory(pipelineName: string, stageName: string, jobName: string, pageSize?: number): Promise<JobHistory>;
-    getJobInstance(
-        pipelineName: string,
-        pipelineCounter: number,
-        stageName: string,
-        stageCounter: number,
-        jobName: string,
-    ): Promise<JobInstance>;
-    getJobConsoleLog(
-        pipelineName: string,
-        pipelineCounter: number,
-        stageName: string,
-        stageCounter: number,
-        jobName: string,
-    ): Promise<string>;
-    listJobArtifacts(
-        pipelineName: string,
-        pipelineCounter: number,
-        stageName: string,
-        stageCounter: number,
-        jobName: string,
-    ): Promise<ArtifactFile[]>;
-    getJobArtifact(
-        pipelineName: string,
-        pipelineCounter: number,
-        stageName: string,
-        stageCounter: number,
-        jobName: string,
-        artifactPath: string,
-    ): Promise<string>;
-    parseJUnitXml(
-        pipelineName: string,
-        pipelineCounter: number,
-        stageName: string,
-        stageCounter: number,
-        jobName: string,
-        junitPath: string,
-    ): Promise<JUnitTestResults>;
-};
-
 export class GoCDClient {
-    private baseUrl: string;
     private client: Got;
+    private filesClient: Got;
 
     constructor(config: GocdConfig) {
-        this.baseUrl = config.serverUrl;
-
         this.client = got.extend({
-            prefixUrl: `${this.baseUrl}/go/api`,
+            prefixUrl: `${config.serverUrl}/go/api`,
             timeout: { request: 30000 },
             retry: { limit: 2, methods: ["GET"] },
             https: { rejectUnauthorized: config.rejectUnauthorized, certificateAuthority: config.caCert },
@@ -138,16 +143,31 @@ export class GoCDClient {
                 ],
             },
         });
+        this.filesClient = this.client.extend({ prefixUrl: `${config.serverUrl}/go` });
     }
 
+    /** Binds a user's token and the tool call's abort signal. Handlers only ever see the bound client. */
+    withToken(token: string, signal?: AbortSignal): BoundGoCDClient {
+        return new BoundGoCDClient(this.client, this.filesClient, token, signal);
+    }
+}
+
+export class BoundGoCDClient {
+    constructor(
+        private readonly client: Got,
+        private readonly filesClient: Got,
+        private readonly token: string,
+        private readonly signal?: AbortSignal,
+    ) {}
+
     private async request<T>(
-        token: string,
-        method: "GET" | "POST" | "DELETE",
+        method: "GET" | "POST",
         path: string,
         apiVersion: string,
-        options: { body?: object; signal?: AbortSignal } = {},
+        options: { body?: object; keepRootLinks?: boolean } = {},
     ): Promise<T> {
-        const { body, signal } = options;
+        const { body, keepRootLinks } = options;
+        const { token, signal } = this;
         const normalizedPath = path.startsWith("/") ? path.substring(1) : path;
 
         const headers: Record<string, string> = {
@@ -155,7 +175,7 @@ export class GoCDClient {
             Authorization: `Bearer ${token}`,
         };
 
-        if (path.includes("/cancel") || path.includes("/unpause") || path.includes("/pause")) {
+        if (method === "POST") {
             headers["X-GoCD-Confirm"] = "true";
         }
 
@@ -170,26 +190,17 @@ export class GoCDClient {
             });
 
             if (response.statusCode >= 400) {
-                logger.error(
-                    {
-                        statusCode: response.statusCode,
-                        path: normalizedPath,
-                        body: response.body,
-                    },
-                    "API request failed",
-                );
-                throw createGocdApiError(response, normalizedPath);
+                const apiError = createGocdApiError(response, normalizedPath);
+                const { statusCode, responseBody } = apiError;
+                logger.error({ statusCode, path: normalizedPath, body: responseBody }, "API request failed");
+                throw apiError;
             }
 
-            if (response.statusCode === 202 || response.statusCode === 204) {
+            if (response.statusCode === 202 || response.statusCode === 204 || isEmpty(response.body)) {
                 return { success: true } as T;
             }
 
-            if (isEmpty(response.body)) {
-                return { success: true } as T;
-            }
-
-            return response.body;
+            return sanitizeGocdJson(response.body, keepRootLinks);
         } catch (error) {
             if (error instanceof HTTPError) {
                 logger.error(
@@ -209,35 +220,16 @@ export class GoCDClient {
         }
     }
 
-    private async get<T>(
-        token: string,
-        path: string,
-        apiVersion: string,
-        options: { signal?: AbortSignal } = {},
-    ): Promise<T> {
-        return this.request<T>(token, "GET", path, apiVersion, options);
+    private async get<T>(path: string, apiVersion: string, options: { keepRootLinks?: boolean } = {}): Promise<T> {
+        return this.request<T>("GET", path, apiVersion, options);
     }
 
-    private async post<T>(
-        token: string,
-        path: string,
-        apiVersion: string,
-        options: { body?: object; signal?: AbortSignal } = {},
-    ): Promise<T> {
-        return this.request<T>(token, "POST", path, apiVersion, options);
+    private async post<T>(path: string, apiVersion: string, options: { body?: object } = {}): Promise<T> {
+        return this.request<T>("POST", path, apiVersion, options);
     }
 
-    private async delete<T>(
-        token: string,
-        path: string,
-        apiVersion: string,
-        options: { signal?: AbortSignal } = {},
-    ): Promise<T> {
-        return this.request<T>(token, "DELETE", path, apiVersion, options);
-    }
-
-    async listPipelines(token: string, signal?: AbortSignal): Promise<Pipeline[]> {
-        const data = await this.get<DashboardResponse>(token, "/dashboard", "v4", { signal });
+    async listPipelines(): Promise<Pipeline[]> {
+        const data = await this.get<DashboardResponse>("/dashboard", "v4");
         logger.debug({ data }, "Dashboard response received");
 
         const pipelineGroups = data._embedded?.pipeline_groups || data.pipeline_groups;
@@ -277,39 +269,24 @@ export class GoCDClient {
         });
     }
 
-    async getPipelineStatus(token: string, name: string, signal?: AbortSignal): Promise<PipelineStatus> {
+    async getPipelineStatus(name: string): Promise<PipelineStatus> {
         const url = `/pipelines/${encodeURIComponent(name)}/status`;
-        return this.get<PipelineStatus>(token, url, "v1", { signal });
+        return this.get<PipelineStatus>(url, "v1");
     }
 
-    async getPipelineHistory(
-        token: string,
-        name: string,
-        pageSize?: number,
-        after?: number,
-        signal?: AbortSignal,
-    ): Promise<PipelineHistory> {
-        const query = qs.stringify({ page_size: pageSize, after }, { skipNulls: true });
-        const path = `/pipelines/${encodeURIComponent(name)}/history${query ? `?${query}` : ""}`;
-        return this.get<PipelineHistory>(token, path, "v1", { signal });
+    async getPipelineHistory(name: string, pageSize?: number, after?: number): Promise<PipelineHistory> {
+        const path = appendQuery(`/pipelines/${encodeURIComponent(name)}/history`, { page_size: pageSize, after });
+        const { _links, pipelines } = await this.get<PipelineHistoryResponse>(path, "v1", { keepRootLinks: true });
+
+        return { pipelines, nextCursor: getCursorParam(_links?.next?.href, "after") };
     }
 
-    async getPipelineInstance(
-        token: string,
-        name: string,
-        counter: number,
-        signal?: AbortSignal,
-    ): Promise<PipelineInstance> {
+    async getPipelineInstance(name: string, counter: number): Promise<PipelineInstance> {
         const url = `/pipelines/${encodeURIComponent(name)}/${counter}`;
-        return this.get<PipelineInstance>(token, url, "v1", { signal });
+        return this.get<PipelineInstance>(url, "v1");
     }
 
-    async triggerPipeline(
-        token: string,
-        name: string,
-        options?: TriggerOptions,
-        signal?: AbortSignal,
-    ): Promise<{ success: boolean }> {
+    async triggerPipeline(name: string, options?: TriggerOptions): Promise<{ success: boolean }> {
         const body: Record<string, unknown> = {};
 
         if (options?.environmentVariables) {
@@ -324,96 +301,176 @@ export class GoCDClient {
         }
 
         const url = `/pipelines/${encodeURIComponent(name)}/schedule`;
-        return this.post<{ success: boolean }>(token, url, "v1", { body: isEmpty(body) ? undefined : body, signal });
+        return this.post<{ success: boolean }>(url, "v1", { body: isEmpty(body) ? undefined : body });
     }
 
-    async pausePipeline(
-        token: string,
-        name: string,
-        reason?: string,
-        signal?: AbortSignal,
-    ): Promise<{ success: boolean }> {
+    async pausePipeline(name: string, reason?: string): Promise<{ success: boolean }> {
         const body = reason ? { pause_cause: reason } : undefined;
         const url = `/pipelines/${encodeURIComponent(name)}/pause`;
-        return this.post<{ success: boolean }>(token, url, "v1", { body, signal });
+        return this.post<{ success: boolean }>(url, "v1", { body });
     }
 
-    async unpausePipeline(token: string, name: string, signal?: AbortSignal): Promise<{ success: boolean }> {
+    async unpausePipeline(name: string): Promise<{ success: boolean }> {
         const url = `/pipelines/${encodeURIComponent(name)}/unpause`;
-        return this.post<{ success: boolean }>(token, url, "v1", { signal });
+        return this.post<{ success: boolean }>(url, "v1");
     }
 
     async getStageInstance(
-        token: string,
         pipeline: string,
         pipelineCounter: number,
         stage: string,
         stageCounter: number,
-        signal?: AbortSignal,
     ): Promise<StageInstance> {
-        const url = `/stages/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}`;
-        return this.get<StageInstance>(token, url, "v3", { signal });
+        const url = buildPath("stages", pipeline, pipelineCounter, stage, stageCounter);
+        return this.get<StageInstance>(url, "v3");
     }
 
-    async triggerStage(
-        token: string,
-        pipeline: string,
-        pipelineCounter: number,
-        stage: string,
-        signal?: AbortSignal,
-    ): Promise<{ success: boolean }> {
-        const url = `/stages/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/run`;
-        return this.post<{ success: boolean }>(token, url, "v2", { signal });
+    async triggerStage(pipeline: string, pipelineCounter: number, stage: string): Promise<{ success: boolean }> {
+        const url = buildPath("stages", pipeline, pipelineCounter, stage, "run");
+        return this.post<{ success: boolean }>(url, "v2");
     }
 
     async cancelStage(
-        token: string,
         pipeline: string,
         pipelineCounter: number,
         stage: string,
         stageCounter: number,
-        signal?: AbortSignal,
     ): Promise<{ success: boolean }> {
-        const url = `/stages/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/cancel`;
-        return this.post<{ success: boolean }>(token, url, "v3", { signal });
+        const url = buildPath("stages", pipeline, pipelineCounter, stage, stageCounter, "cancel");
+        return this.post<{ success: boolean }>(url, "v3");
     }
 
-    async getJobHistory(
-        token: string,
+    async getStageHistory(
         pipeline: string,
         stage: string,
-        job: string,
         pageSize?: number,
-        signal?: AbortSignal,
-    ): Promise<JobHistory> {
-        const query = qs.stringify({ page_size: pageSize }, { skipNulls: true });
-        const path = `/jobs/${encodeURIComponent(pipeline)}/${encodeURIComponent(stage)}/${encodeURIComponent(job)}/history${query ? `?${query}` : ""}`;
-        return this.get<JobHistory>(token, path, "v1", { signal });
+        after?: number,
+        before?: number,
+    ): Promise<StageHistory> {
+        const params = { page_size: pageSize, after, before };
+        const path = appendQuery(buildPath("stages", pipeline, stage, "history"), params);
+        const { _links, stages } = await this.get<StageHistoryResponse>(path, "v3", { keepRootLinks: true });
+
+        return {
+            stages,
+            nextCursor: getCursorParam(_links?.next?.href, "after"),
+            previousCursor: getCursorParam(_links?.previous?.href, "before"),
+        };
+    }
+
+    async runFailedJobs(
+        pipeline: string,
+        pipelineCounter: number,
+        stage: string,
+        stageCounter: number,
+    ): Promise<{ success: boolean }> {
+        const url = buildPath("stages", pipeline, pipelineCounter, stage, stageCounter, "run-failed-jobs");
+        return this.post<{ success: boolean }>(url, "v3");
+    }
+
+    async runSelectedJobs(
+        pipeline: string,
+        pipelineCounter: number,
+        stage: string,
+        stageCounter: number,
+        jobs: string[],
+    ): Promise<{ success: boolean }> {
+        const url = buildPath("stages", pipeline, pipelineCounter, stage, stageCounter, "run-selected-jobs");
+        return this.post<{ success: boolean }>(url, "v3", { body: { jobs } });
+    }
+
+    async comparePipelineInstances(name: string, fromCounter: number, toCounter: number): Promise<GocdDocument> {
+        const url = `/pipelines/${encodeURIComponent(name)}/compare/${fromCounter}/${toCounter}`;
+        return this.get<GocdDocument>(url, "v2");
+    }
+
+    async getPipelineConfig(name: string): Promise<GocdDocument> {
+        const url = `/admin/pipelines/${encodeURIComponent(name)}`;
+        return this.get<GocdDocument>(url, "v11");
+    }
+
+    async listPipelineGroups(): Promise<PipelineGroupSummary[]> {
+        const { _embedded } = await this.get<PipelineGroupsResponse>("/admin/pipeline_groups", "v1");
+        return _embedded.groups.map(summarizePipelineGroup);
+    }
+
+    async getPipelineGroup(name: string): Promise<PipelineGroupSummary> {
+        const url = `/admin/pipeline_groups/${encodeURIComponent(name)}`;
+        return summarizePipelineGroup(await this.get<PipelineGroupConfigResponse>(url, "v1"));
+    }
+
+    async listMaterials(): Promise<MaterialSummary[]> {
+        const { _embedded } = await this.get<MaterialsResponse>("/config/materials", "v2");
+        return _embedded.materials.map(summarizeMaterial);
+    }
+
+    async getMaterialModifications(fingerprint: string): Promise<MaterialModifications> {
+        const url = `/materials/${encodeURIComponent(fingerprint)}/modifications`;
+        const { _embedded } = await this.get<MaterialModificationsResponse>(url, "v2");
+        return _embedded;
+    }
+
+    async listAgents(): Promise<AgentSummary[]> {
+        const { _embedded } = await this.get<AgentsResponse>("/agents", "v7");
+        return _embedded.agents.map(summarizeAgent);
+    }
+
+    async getAgent(uuid: string): Promise<GocdDocument> {
+        const url = `/agents/${encodeURIComponent(uuid)}`;
+        return this.get<GocdDocument>(url, "v7");
+    }
+
+    async getAgentJobRunHistory(uuid: string, options: AgentJobRunHistoryOptions = {}): Promise<AgentJobRunHistory> {
+        const { offset, pageSize, sortColumn, sortOrder } = options;
+        const params = { offset, page_size: pageSize, sort_column: sortColumn, sort_order: sortOrder };
+        const path = appendQuery(`/agents/${encodeURIComponent(uuid)}/job_run_history`, params);
+        const { jobs, pagination } = await this.get<AgentJobRunHistory>(path, "v1");
+
+        return { jobs, pagination };
+    }
+
+    async listArtifactStores(): Promise<GocdDocument[]> {
+        const { _embedded } = await this.get<ArtifactStoresResponse>("/admin/artifact_stores", "v1");
+        return _embedded.artifact_stores;
+    }
+
+    async getArtifactStore(storeId: string): Promise<GocdDocument> {
+        const url = `/admin/artifact_stores/${encodeURIComponent(storeId)}`;
+        return this.get<GocdDocument>(url, "v1");
+    }
+
+    async getArtifactConfig(): Promise<GocdDocument> {
+        const url = "/admin/config/server/artifact_config";
+        return this.get<GocdDocument>(url, "v1");
+    }
+
+    async getJobHistory(pipeline: string, stage: string, job: string, pageSize?: number): Promise<JobHistory> {
+        const path = appendQuery(buildPath("jobs", pipeline, stage, job, "history"), { page_size: pageSize });
+        return this.get<JobHistory>(path, "v1");
     }
 
     async getJobInstance(
-        token: string,
         pipeline: string,
         pipelineCounter: number,
         stage: string,
         stageCounter: number,
         job: string,
-        signal?: AbortSignal,
     ): Promise<JobInstance> {
-        const url = `/jobs/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}`;
-        return this.get<JobInstance>(token, url, "v1", { signal });
+        const url = buildPath("jobs", pipeline, pipelineCounter, stage, stageCounter, job);
+        return this.get<JobInstance>(url, "v1");
     }
 
-    private async getFile(token: string, path: string, signal?: AbortSignal): Promise<string> {
+    private async getFile(path: string): Promise<string> {
+        const { token, signal } = this;
+
         try {
-            const response = await this.client.get(path, {
+            const response = await this.filesClient.get(path, {
                 headers: { Authorization: `Bearer ${token}` },
-                prefixUrl: `${this.baseUrl}/go`,
                 responseType: "text",
                 signal,
             });
 
-            return response.body;
+            return redactUrlCredentials(response.body);
         } catch (error) {
             if (error instanceof HTTPError) {
                 throw createGocdApiError(error.response, path);
@@ -424,67 +481,50 @@ export class GoCDClient {
     }
 
     async getJobConsoleLog(
-        token: string,
         pipeline: string,
         pipelineCounter: number,
         stage: string,
         stageCounter: number,
         job: string,
-        signal?: AbortSignal,
     ): Promise<string> {
-        const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}/cruise-output/console.log`;
-        return this.getFile(token, path, signal);
+        const path = `${buildPath("files", pipeline, pipelineCounter, stage, stageCounter, job)}/cruise-output/console.log`;
+        return this.getFile(path);
     }
 
     async listJobArtifacts(
-        token: string,
         pipeline: string,
         pipelineCounter: number,
         stage: string,
         stageCounter: number,
         job: string,
-        signal?: AbortSignal,
     ): Promise<ArtifactFile[]> {
-        const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}.json`;
-        const body = await this.getFile(token, path, signal);
+        const path = `${buildPath("files", pipeline, pipelineCounter, stage, stageCounter, job)}.json`;
+        const body = await this.getFile(path);
 
         return JSON.parse(body) as ArtifactFile[];
     }
 
     async getJobArtifact(
-        token: string,
         pipeline: string,
         pipelineCounter: number,
         stage: string,
         stageCounter: number,
         job: string,
         artifactPath: string,
-        signal?: AbortSignal,
     ): Promise<string> {
-        const path = `files/${encodeURIComponent(pipeline)}/${pipelineCounter}/${encodeURIComponent(stage)}/${stageCounter}/${encodeURIComponent(job)}/${artifactPath}`;
-        return this.getFile(token, path, signal);
+        const path = `${buildPath("files", pipeline, pipelineCounter, stage, stageCounter, job)}/${artifactPath}`;
+        return this.getFile(path);
     }
 
     async parseJUnitXml(
-        token: string,
         pipeline: string,
         pipelineCounter: number,
         stage: string,
         stageCounter: number,
         job: string,
         junitPath: string,
-        signal?: AbortSignal,
     ): Promise<JUnitTestResults> {
-        const xmlContent = await this.getJobArtifact(
-            token,
-            pipeline,
-            pipelineCounter,
-            stage,
-            stageCounter,
-            job,
-            junitPath,
-            signal,
-        );
+        const xmlContent = await this.getJobArtifact(pipeline, pipelineCounter, stage, stageCounter, job, junitPath);
 
         const parser = new XMLParser({
             ignoreAttributes: false,
@@ -614,51 +654,6 @@ export class GoCDClient {
             suites,
             summary: { totalTests, totalFailures, totalErrors, totalSkipped, totalTime },
             failedTests,
-        };
-    }
-
-    /**
-     * Create a token-bound client instance where all methods use the provided token.
-     * This simplifies the API by eliminating the need to pass the token to every method call.
-     *
-     * @param token - The GoCD API token to use for all requests
-     * @returns An object with all client methods pre-bound with the token
-     *
-     * @example
-     * ```ts
-     * const boundClient = client.withToken("my-token");
-     * const pipelines = await boundClient.listPipelines();
-     * const status = await boundClient.getPipelineStatus("my-pipeline");
-     * ```
-     */
-    withToken(token: string, signal?: AbortSignal): BoundGoCDClient {
-        return {
-            listPipelines: () => this.listPipelines(token, signal),
-            getPipelineStatus: (name) => this.getPipelineStatus(token, name, signal),
-            getPipelineHistory: (name, pageSize, after) =>
-                this.getPipelineHistory(token, name, pageSize, after, signal),
-            getPipelineInstance: (name, counter) => this.getPipelineInstance(token, name, counter, signal),
-            triggerPipeline: (name, options) => this.triggerPipeline(token, name, options, signal),
-            pausePipeline: (name, reason) => this.pausePipeline(token, name, reason, signal),
-            unpausePipeline: (name) => this.unpausePipeline(token, name, signal),
-            getStageInstance: (pipeline, pipelineCounter, stage, stageCounter) =>
-                this.getStageInstance(token, pipeline, pipelineCounter, stage, stageCounter, signal),
-            triggerStage: (pipeline, pipelineCounter, stage) =>
-                this.triggerStage(token, pipeline, pipelineCounter, stage, signal),
-            cancelStage: (pipeline, pipelineCounter, stage, stageCounter) =>
-                this.cancelStage(token, pipeline, pipelineCounter, stage, stageCounter, signal),
-            getJobHistory: (pipeline, stage, job, pageSize) =>
-                this.getJobHistory(token, pipeline, stage, job, pageSize, signal),
-            getJobInstance: (pipeline, pipelineCounter, stage, stageCounter, job) =>
-                this.getJobInstance(token, pipeline, pipelineCounter, stage, stageCounter, job, signal),
-            getJobConsoleLog: (pipeline, pipelineCounter, stage, stageCounter, job) =>
-                this.getJobConsoleLog(token, pipeline, pipelineCounter, stage, stageCounter, job, signal),
-            listJobArtifacts: (pipeline, pipelineCounter, stage, stageCounter, job) =>
-                this.listJobArtifacts(token, pipeline, pipelineCounter, stage, stageCounter, job, signal),
-            getJobArtifact: (pipeline, pipelineCounter, stage, stageCounter, job, artifactPath) =>
-                this.getJobArtifact(token, pipeline, pipelineCounter, stage, stageCounter, job, artifactPath, signal),
-            parseJUnitXml: (pipeline, pipelineCounter, stage, stageCounter, job, junitPath) =>
-                this.parseJUnitXml(token, pipeline, pipelineCounter, stage, stageCounter, job, junitPath, signal),
         };
     }
 }

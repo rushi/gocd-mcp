@@ -1,12 +1,12 @@
 {
-  "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "baseUrl": "..",
-    "paths": {
-      "@/*": ["src/*"]
+    "extends": "../tsconfig.json",
+    "compilerOptions": {
+        "baseUrl": "..",
+        "paths": {
+            "@/*": ["src/*"]
+        },
+        "types": ["vitest/globals"]
     },
-    "types": ["vitest/globals"]
-  },
-  "include": ["**/*.ts"],
-  "exclude": []
+    "include": ["**/*.ts"],
+    "exclude": []
 }

@@ -4,7 +4,7 @@ An MCP (Model Context Protocol) server that exposes the [GoCD](https://www.gocd.
 
 ## Quick start
 
-You need Node.js `^24.22.1` or `>=26.12.1`, and GoCD 19.8.0 or later.
+You need Node.js `^24.22.1` or `>=26.12.1`, and GoCD 19.8.0 or later. `trigger_stage` needs GoCD 20.1.0, `compare_pipeline_instances` 20.2.0, `get_pipeline_config` 20.8.0, and the other stage tools 20.9.0; [Development](docs/development.md#gocd-api-compatibility) lists each tool's minimum.
 
 1. Install dependencies.
 
@@ -46,12 +46,30 @@ See [Configuration](docs/configuration.md) for TLS certificates, all environment
 - `get_pipeline_instance` - Get details for a pipeline run
 - `trigger_pipeline` - Start a pipeline run
 - `pause_pipeline` / `unpause_pipeline` - Control pipeline scheduling
+- `compare_pipeline_instances` - List commits and upstream runs between two pipeline runs
+- `get_pipeline_config` - Read a pipeline's materials, stages, jobs, and variables (admin)
+- `list_pipeline_groups` / `get_pipeline_group` - Group membership and authorization (admin)
 
 ### Stage operations
 
 - `get_stage_instance` - View stage details, jobs, and status
+- `get_stage_history` - Past runs of one stage, with cursor pagination
 - `trigger_stage` - Trigger or retry a stage
+- `run_failed_jobs` - Rerun only the failed jobs of a completed stage
+- `run_selected_jobs` - Rerun named jobs of a completed stage
 - `cancel_stage` - Stop a running stage
+
+### Materials and agents
+
+- `list_materials` - Every configured material with its fingerprint
+- `get_material_modifications` - Latest commits GoCD has seen for a material
+- `list_agents` / `get_agent` - Agent state, disk space, and current job
+- `get_agent_job_run_history` - Jobs an agent has run
+
+### Artifact configuration (admin)
+
+- `list_artifact_stores` / `get_artifact_store` - External artifact store plugins
+- `get_artifact_config` - Artifact directory and purge thresholds
 
 ### Job analysis
 

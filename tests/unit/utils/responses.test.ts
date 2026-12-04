@@ -4,7 +4,12 @@ import { GocdApiError, formatErrorResponse } from "@/utils/responses.js";
 describe("Error Utilities", () => {
     describe("GocdApiError", () => {
         it("should create error with all properties", () => {
-            const error = new GocdApiError(404, "Not Found", "pipelines/test/status", '{"message":"Pipeline not found"}');
+            const error = new GocdApiError(
+                404,
+                "Not Found",
+                "pipelines/test/status",
+                '{"message":"Pipeline not found"}',
+            );
 
             expect(error).toBeInstanceOf(Error);
             expect(error.name).toBe("GocdApiError");
@@ -223,11 +228,7 @@ describe("Error Utilities", () => {
             });
 
             it("should always include error flag", () => {
-                const errors = [
-                    new GocdApiError(500, "Error", "test"),
-                    new Error("Test"),
-                    "error",
-                ];
+                const errors = [new GocdApiError(500, "Error", "test"), new Error("Test"), "error"];
 
                 errors.forEach((error) => {
                     const formatted = formatErrorResponse(error);
@@ -237,11 +238,7 @@ describe("Error Utilities", () => {
             });
 
             it("should always include code field", () => {
-                const errors = [
-                    new GocdApiError(401, "Unauthorized", "test"),
-                    new Error("Test"),
-                    "error",
-                ];
+                const errors = [new GocdApiError(401, "Unauthorized", "test"), new Error("Test"), "error"];
 
                 errors.forEach((error) => {
                     const formatted = formatErrorResponse(error);
@@ -252,11 +249,7 @@ describe("Error Utilities", () => {
             });
 
             it("should always include message field", () => {
-                const errors = [
-                    new GocdApiError(500, "Error", "test"),
-                    new Error("Test"),
-                    "error",
-                ];
+                const errors = [new GocdApiError(500, "Error", "test"), new Error("Test"), "error"];
 
                 errors.forEach((error) => {
                     const formatted = formatErrorResponse(error);

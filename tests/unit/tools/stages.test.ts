@@ -41,7 +41,7 @@ describe("Stage Tools", () => {
 
             expect(result.isError).toBeUndefined();
             expect(result.content[0].text).toBe(JSON.stringify(mockStage, null, 2));
-            expect(mockBoundClient.getStageInstance).toHaveBeenCalledWith( "build-pipeline", 10, "build", 1);
+            expect(mockBoundClient.getStageInstance).toHaveBeenCalledWith("build-pipeline", 10, "build", 1);
         });
 
         it("should reject when required parameters are missing", async () => {
@@ -86,7 +86,7 @@ describe("Stage Tools", () => {
             const response = JSON.parse(result.content[0].text);
             expect(response.success).toBe(true);
             expect(response.message).toContain("Stage deploy triggered");
-            expect(mockBoundClient.triggerStage).toHaveBeenCalledWith( "build-pipeline", 10, "deploy");
+            expect(mockBoundClient.triggerStage).toHaveBeenCalledWith("build-pipeline", 10, "deploy");
         });
 
         it("should reject when pipelineName is missing", async () => {
@@ -130,7 +130,7 @@ describe("Stage Tools", () => {
             const response = JSON.parse(result.content[0].text);
             expect(response.success).toBe(true);
             expect(response.message).toContain("Stage build/1 cancelled");
-            expect(mockBoundClient.cancelStage).toHaveBeenCalledWith( "build-pipeline", 10, "build", 1);
+            expect(mockBoundClient.cancelStage).toHaveBeenCalledWith("build-pipeline", 10, "build", 1);
         });
 
         it("should reject when stageCounter is missing", async () => {
