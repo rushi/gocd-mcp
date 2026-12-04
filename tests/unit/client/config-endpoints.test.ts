@@ -51,24 +51,38 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
 
             expect(history).toEqual({ stages: [], nextCursor: undefined, previousCursor: undefined });
         });
+
+        it("parses cursors from relative _links hrefs", async () => {
+            const next = { href: "/go/api/stages/p/s/history?after=80" };
+            nock(BASE).get("/go/api/stages/p/s/history").reply(200, { _links: { next }, stages: [] });
+
+            const history = await bound.getStageHistory("p", "s");
+
+            expect(history.nextCursor).toBe(80);
+        });
     });
 
     describe("runFailedJobs() and runSelectedJobs()", () => {
         it("posts run-failed-jobs with v3 and the confirm header", async () => {
-            mockConfirmedPost("/go/api/stages/p/4/s/2/run-failed-jobs").reply(202, RERUN_ACCEPTED);
+            const scope = mockConfirmedPost("/go/api/stages/p/4/s/2/run-failed-jobs").reply(202, RERUN_ACCEPTED);
 
             const result = await bound.runFailedJobs("p", 4, "s", 2);
 
             expect(result).toEqual({ success: true });
+            expect(scope.isDone()).toBe(true);
         });
 
         it("posts the job names to run-selected-jobs", async () => {
             const body = { jobs: ["a", "b"] };
-            mockConfirmedPost("/go/api/stages/p/4/s/2/run-selected-jobs", body).reply(202, RERUN_ACCEPTED);
+            const scope = mockConfirmedPost("/go/api/stages/p/4/s/2/run-selected-jobs", body).reply(
+                202,
+                RERUN_ACCEPTED,
+            );
 
             const result = await bound.runSelectedJobs("p", 4, "s", 2, ["a", "b"]);
 
             expect(result).toEqual({ success: true });
+            expect(scope.isDone()).toBe(true);
         });
     });
 

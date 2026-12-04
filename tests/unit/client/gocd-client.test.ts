@@ -127,10 +127,11 @@ describe("GocdClient API Endpoints", () => {
     });
 
     describe("triggerPipeline()", () => {
-        it("should trigger pipeline without options", async () => {
+        it("should trigger pipeline without options with X-GoCD-Confirm header", async () => {
             nock("https://gocd.example.com")
                 .post("/go/api/pipelines/build-pipeline/schedule")
                 .matchHeader("Accept", "application/vnd.go.cd.v1+json")
+                .matchHeader("X-GoCD-Confirm", "true")
                 .reply(202);
 
             const result = await bound.triggerPipeline("build-pipeline");
@@ -287,10 +288,11 @@ describe("GocdClient API Endpoints", () => {
     });
 
     describe("triggerStage()", () => {
-        it("should trigger stage with correct API version", async () => {
+        it("should trigger stage with v2 and X-GoCD-Confirm header", async () => {
             nock("https://gocd.example.com")
                 .post("/go/api/stages/build-pipeline/10/build/run")
                 .matchHeader("Accept", "application/vnd.go.cd.v2+json")
+                .matchHeader("X-GoCD-Confirm", "true")
                 .reply(202);
 
             const result = await bound.triggerStage("build-pipeline", 10, "build");

@@ -44,14 +44,12 @@ import {
     ArtifactStoresResponse,
 } from "./types.js";
 
-const CONFIRM_ACTIONS = ["/cancel", "/unpause", "/pause", "/run-failed-jobs", "/run-selected-jobs"];
-
 function getCursorParam(href: string | undefined, name: string): number | undefined {
     if (isNil(href)) {
         return undefined;
     }
 
-    const value = new URL(href).searchParams.get(name);
+    const value = new URL(href, "https://gocd.invalid").searchParams.get(name);
     return isNil(value) ? undefined : Number(value);
 }
 
@@ -177,7 +175,7 @@ export class BoundGoCDClient {
             Authorization: `Bearer ${token}`,
         };
 
-        if (CONFIRM_ACTIONS.some((action) => path.includes(action))) {
+        if (method === "POST") {
             headers["X-GoCD-Confirm"] = "true";
         }
 
