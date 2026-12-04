@@ -54,6 +54,7 @@ describe("Tool handlers", () => {
             const result = await handleStageTool(client, "run_failed_jobs", STAGE_RUN);
 
             expect(JSON.parse(result.content[0].text).message).toBe("Failed jobs of s/2 rerun in p/4");
+            expect(client.runFailedJobs).toHaveBeenCalledTimes(1);
             expect(client.runFailedJobs).toHaveBeenCalledWith("p", 4, "s", 2);
         });
 
@@ -61,6 +62,7 @@ describe("Tool handlers", () => {
             const result = await handleStageTool(client, "run_selected_jobs", { ...STAGE_RUN, jobs: ["a", "b"] });
 
             expect(JSON.parse(result.content[0].text).message).toBe("Jobs a, b of s/2 rerun in p/4");
+            expect(client.runSelectedJobs).toHaveBeenCalledTimes(1);
             expect(client.runSelectedJobs).toHaveBeenCalledWith("p", 4, "s", 2, ["a", "b"]);
         });
 
