@@ -31,6 +31,12 @@ describe("redactUrlCredentials()", () => {
         expect(redactUrlCredentials(input)).toBe(input);
     });
 
+    it("stops the authority at markup delimiters", () => {
+        const input = "<failure message='https://host'>dev@example.com</failure>";
+
+        expect(redactUrlCredentials(input)).toBe(input);
+    });
+
     it("leaves URLs without userinfo and plain emails alone", () => {
         const input = "https://github.com/xola/x by Dev <dev@example.com>";
 
