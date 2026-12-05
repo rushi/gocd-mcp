@@ -151,6 +151,11 @@ describe("loadSkillCatalog", () => {
             { "alpha/SKILL.md": alphaMd, "alpha/bin.dat": Buffer.from([0xff, 0xfe, 0x00]) },
             "alpha/bin.dat",
         ],
+        [
+            "non-UTF-8 file with special characters",
+            { "alpha/SKILL.md": alphaMd, "alpha/a #?% file.dat": Buffer.from([0xff]) },
+            "alpha/a #?% file.dat",
+        ],
         ["file over 100 KB", { "alpha/SKILL.md": alphaMd, "alpha/big.md": "x".repeat(100 * 1024 + 1) }, "alpha/big.md"],
         ["skill over 400 KB", { "alpha/SKILL.md": alphaMd, ...fiveFilesOf90Kb }, "alpha"],
         [

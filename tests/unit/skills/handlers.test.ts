@@ -135,4 +135,28 @@ describe("skill handlers", () => {
             { uri: "skill://alpha/references/guide.md", name: "references/guide.md", mimeType: "text/markdown" },
         ]);
     });
+
+    it("publishes resolvable encoded resource URIs with readable names", async () => {
+        const files = [
+            { name: "nested folder/space name.md", uri: "nested%20folder/space%20name.md", text: "space" },
+            { name: "nested folder/hash#name.md", uri: "nested%20folder/hash%23name.md", text: "hash" },
+            { name: "nested folder/query?name.md", uri: "nested%20folder/query%3Fname.md", text: "query" },
+            { name: "nested folder/percent%name.md", uri: "nested%20folder/percent%25name.md", text: "percent" },
+            { name: "nested folder/café.md", uri: "nested%20folder/caf%C3%A9.md", text: "café" },
+        ];
+        const dir = await writeSkillTree({
+            "alpha/SKILL.md": alphaMd,
+            ...Object.fromEntries(files.map(({ name, text }) => [`alpha/${name}`, text])),
+        });
+        const client = await connectClient(await loadSkillCatalog(dir));
+        const { resources } = await client.listResources();
+
+        for (const { name, uri, text } of files) {
+            const resolvedUri = new URL(uri, "skill://alpha/SKILL.md").href;
+            expect(resources).toContainEqual({ uri: resolvedUri, name, mimeType: "text/markdown" });
+            expect(await client.readResource({ uri: resolvedUri })).toEqual({
+                contents: [{ uri: resolvedUri, mimeType: "text/markdown", text }],
+            });
+        }
+    });
 });

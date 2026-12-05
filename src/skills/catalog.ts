@@ -132,7 +132,7 @@ async function loadFile(root: string, skillName: string, relativePath: string): 
         throw new SkillCatalogError(`${displayPath}: ${bytes.length} bytes exceeds the ${MAX_FILE_BYTES} byte limit`);
     }
 
-    const uri = `skill://${displayPath}`;
+    const uri = `skill://${skillName}/${relativePath.split(sep).map(encodeURIComponent).join("/")}`;
     const text = decodeUtf8(bytes, displayPath);
     const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 

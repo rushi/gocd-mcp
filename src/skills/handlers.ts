@@ -38,7 +38,7 @@ function listSkillResources(catalog: SkillCatalog, { uri: skillUri, frontmatter,
         const isSkillFile = uri === skillUri;
         return isSkillFile
             ? { uri, name: frontmatter.name, description: frontmatter.description, mimeType }
-            : { uri, name: uri.slice(skillRoot.length), mimeType };
+            : { uri, name: decodeURIComponent(uri.slice(skillRoot.length)), mimeType };
     });
 }
 
