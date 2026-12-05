@@ -12,6 +12,10 @@ claude mcp add --transport http gocd-mcp https://api.example.com/mcp --header "A
 
 Replace `https://api.example.com` with your server URL. For local development, use `http://localhost:3000/mcp`.
 
+### Skills in Claude Code
+
+Claude Code v2.1.331 and later loads the server's skills. Run `/skills` or type `/` to see them, named after the server you added: `gocd-mcp:gocd-triage-failure` and `gocd-mcp:gocd-safe-operations` for the command above. Ask Claude a matching question, or type the skill as a command. To control them, add a permission rule in `/permissions`: `Skill(mcp__gocd-mcp__*)` under `allow` skips the load prompt, under `ask` prompts every time, and under `deny` blocks them. Team and Enterprise organizations must turn on Skills over MCP first; see the [Claude Code MCP docs](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers).
+
 ## Codex
 
 Export the token before starting Codex, then add the server:
