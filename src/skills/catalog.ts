@@ -122,6 +122,17 @@ function parseFrontmatter(text: string, displayPath: string): SkillFrontmatter {
         throw new SkillCatalogError(`${displayPath}: invalid frontmatter: ${z.prettifyError(parsed.error)}`);
     }
 
+    try {
+        JSON.stringify(parsed.data, (_key, value) => {
+            if (typeof value === "number" && !Number.isFinite(value)) {
+                throw new TypeError("Non-finite number");
+            }
+            return value;
+        });
+    } catch (error) {
+        throw new SkillCatalogError(`${displayPath}: frontmatter is not valid JSON`, { cause: error });
+    }
+
     return parsed.data;
 }
 

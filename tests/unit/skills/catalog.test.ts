@@ -77,6 +77,20 @@ describe("loadSkillCatalog", () => {
         });
     });
 
+    it("preserves non-recursive YAML aliases in frontmatter", async () => {
+        const skillMd = "---\nname: alpha\ndescription: Alpha\nmetadata: &shared\n  key: value\ncopy: *shared\n---\n";
+        const dir = await writeSkillTree({ "alpha/SKILL.md": skillMd });
+
+        const { entries } = await loadSkillCatalog(dir);
+
+        expect(entries[0].frontmatter).toEqual({
+            name: "alpha",
+            description: "Alpha",
+            metadata: { key: "value" },
+            copy: { key: "value" },
+        });
+    });
+
     it("parses CRLF frontmatter", async () => {
         const crlfContent = alphaMd.replaceAll("\n", "\r\n");
         const dir = await writeSkillTree({ "alpha/SKILL.md": crlfContent });
@@ -166,6 +180,21 @@ describe("loadSkillCatalog", () => {
         [
             "frontmatter is invalid YAML",
             { "alpha/SKILL.md": '---\nname: alpha\ndescription: Use when: "x" fails\n---\n' },
+            "alpha/SKILL.md",
+        ],
+        [
+            "frontmatter contains a recursive YAML alias",
+            { "alpha/SKILL.md": "---\nname: alpha\ndescription: x\nmetadata: &loop\n  self: *loop\n---\n" },
+            "alpha/SKILL.md",
+        ],
+        [
+            "frontmatter contains infinity",
+            { "alpha/SKILL.md": "---\nname: alpha\ndescription: x\nvalue: .inf\n---\n" },
+            "alpha/SKILL.md",
+        ],
+        [
+            "frontmatter contains NaN",
+            { "alpha/SKILL.md": "---\nname: alpha\ndescription: x\nvalue: .nan\n---\n" },
             "alpha/SKILL.md",
         ],
     ])("rejects a skill whose %s", async (_label, files, offendingPath) => {
