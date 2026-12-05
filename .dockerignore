@@ -25,6 +25,8 @@ __tests__
 # Documentation
 *.md
 docs
+# Skills ship in the image; SKILL.md must survive the *.md rule above
+!skills/**
 
 # CI/CD
 .github

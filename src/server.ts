@@ -3,6 +3,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { GoCDClient } from "@/client/gocd-client.js";
 import { allTools, handleToolCall } from "@/tools/index.js";
 import { getCurrentToken } from "@/request-context.js";
+import { SkillCatalog } from "@/skills/catalog.js";
+import { registerSkillHandlers, skillCapabilities } from "@/skills/handlers.js";
 import { formatJsonResponse } from "@/utils/responses.js";
 import { debug } from "@/utils/debug.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -23,10 +25,15 @@ interface ToolLifecycle {
     onToolEnd?: () => void;
 }
 
-export function createServer(client: GoCDClient, lifecycle: ToolLifecycle = {}): Server {
+export function createServer(client: GoCDClient, lifecycle: ToolLifecycle = {}, skills?: SkillCatalog): Server {
     debug.server("Creating MCP server v%s", packageJson.version);
     const { onToolStart, onToolEnd } = lifecycle;
-    const server = new Server({ name: "gocd-mcp", version: packageJson.version }, { capabilities: { tools: {} } });
+    const capabilities = { tools: {}, ...(skills && skillCapabilities) };
+    const server = new Server({ name: "gocd-mcp", version: packageJson.version }, { capabilities });
+
+    if (skills) {
+        registerSkillHandlers(server, skills);
+    }
 
     server.setRequestHandler(ListToolsRequestSchema, async () => {
         debug.tools("Listing %d available tools", allTools.length);
