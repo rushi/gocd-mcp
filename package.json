@@ -1,75 +1,76 @@
 {
-  "name": "gocd-mcp",
-  "version": "0.5.1",
-  "description": "MCP server for GoCD continuous delivery platform",
-  "type": "module",
-  "main": "dist/index.js",
-  "author": "Rushi Vishavadia",
-  "bin": {
-    "gocd-mcp": "dist/index.js"
-  },
-  "scripts": {
-    "start": "dotenv -e .env -- node dist/index.js",
-    "dev": "dotenv -e .env -- tsx src/index.ts",
-    "build": "tsc && tsc-alias",
-    "docker:build": "docker build -t gocd-mcp .",
-    "docker:build:lambda": "docker build --pull --target lambda -t gocd-mcp-lambda .",
-    "docker:logs": "docker logs -f gocd-mcp",
-    "format": "prettier --write -l src",
-    "inspect": "echo 'Start server with: npm run dev' && npx @modelcontextprotocol/inspector",
-    "test": "vitest run",
-    "test:watch": "vitest watch"
-  },
-  "keywords": [
-    "mcp",
-    "gocd",
-    "ci-cd",
-    "continuous-delivery"
-  ],
-  "license": "MIT",
-  "dependencies": {
-    "@fastify/aws-lambda": "^6.4.2",
-    "@fastify/compress": "^8.3.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "debug": "^4.4.3",
-    "fast-xml-parser": "^5.12.1",
-    "fastify": "^5.12.8",
-    "got": "^14.6.5",
-    "lodash-es": "^4.17.21",
-    "pino": "^10.1.0",
-    "qs": "^6.17.1",
-    "yaml": "^2.9.1",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@modelcontextprotocol/inspector": "^2.17.0",
-    "@types/aws-lambda": "^8.10.164",
-    "@types/debug": "^4.1.12",
-    "@types/lodash-es": "^4.17.12",
-    "@types/node": "^24.13.6",
-    "@types/pino": "^7.0.4",
-    "@types/qs": "^6.14.0",
-    "dotenv-cli": "^11.0.0",
-    "nock": "^13.5.6",
-    "prettier": "^3.7.4",
-    "tsc-alias": "^1.8.16",
-    "tsx": "^4.0.0",
-    "typescript": "^5.0.0",
-    "vite": "^7.3.8",
-    "vitest": "^5.1.2"
-  },
-  "engines": {
-    "node": "^24.22.1 || >=26.12.1"
-  },
-  "prettier": {
-    "semi": true,
-    "printWidth": 120,
-    "trailingComma": "all",
-    "singleQuote": false,
-    "bracketSpacing": true,
-    "useTabs": false,
-    "arrowParens": "always",
-    "bracketSameLine": false,
-    "tabWidth": 4
-  }
+    "name": "gocd-mcp",
+    "version": "0.5.1",
+    "description": "MCP server for GoCD continuous delivery platform",
+    "type": "module",
+    "main": "dist/index.js",
+    "author": "Rushi Vishavadia",
+    "bin": {
+        "gocd-mcp": "dist/index.js"
+    },
+    "scripts": {
+        "start": "dotenv -e .env -- node dist/index.js",
+        "dev": "dotenv -e .env -- tsx src/index.ts",
+        "build": "tsc && tsc-alias",
+        "docker:build": "docker build -t gocd-mcp .",
+        "docker:build:lambda": "docker build --pull --target lambda -t gocd-mcp-lambda .",
+        "docker:logs": "docker logs -f gocd-mcp",
+        "format": "prettier --write -l src",
+        "inspect": "echo 'Start server with: npm run dev' && npx @modelcontextprotocol/inspector",
+        "test": "vitest run",
+        "test:watch": "vitest watch"
+    },
+    "keywords": [
+        "mcp",
+        "gocd",
+        "ci-cd",
+        "continuous-delivery"
+    ],
+    "license": "MIT",
+    "dependencies": {
+        "@fastify/aws-lambda": "^6.4.2",
+        "@fastify/compress": "^8.3.0",
+        "@modelcontextprotocol/sdk": "^1.32.2",
+        "debug": "^4.4.3",
+        "entities": "^9.0.0",
+        "fast-xml-parser": "^5.12.1",
+        "fastify": "^5.12.8",
+        "got": "^14.6.5",
+        "lodash-es": "^4.17.21",
+        "pino": "^10.1.0",
+        "qs": "^6.17.1",
+        "yaml": "^2.9.1",
+        "zod": "^4.6.7"
+    },
+    "devDependencies": {
+        "@modelcontextprotocol/inspector": "^2.17.0",
+        "@types/aws-lambda": "^8.10.164",
+        "@types/debug": "^4.1.12",
+        "@types/lodash-es": "^4.17.12",
+        "@types/node": "^24.13.6",
+        "@types/pino": "^7.0.4",
+        "@types/qs": "^6.14.0",
+        "dotenv-cli": "^11.0.0",
+        "nock": "^13.5.6",
+        "prettier": "^3.7.4",
+        "tsc-alias": "^1.8.16",
+        "tsx": "^4.0.0",
+        "typescript": "^5.0.0",
+        "vite": "^7.3.8",
+        "vitest": "^5.1.2"
+    },
+    "engines": {
+        "node": "^24.22.1 || >=26.12.1"
+    },
+    "prettier": {
+        "semi": true,
+        "printWidth": 120,
+        "trailingComma": "all",
+        "singleQuote": false,
+        "bracketSpacing": true,
+        "useTabs": false,
+        "arrowParens": "always",
+        "bracketSameLine": false,
+        "tabWidth": 4
+    }
 }

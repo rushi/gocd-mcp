@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import nock from "nock";
 import { GoCDClient } from "@/client/gocd-client.js";
-import { redactUrlCredentials, sanitizeGocdJson } from "@/client/sanitize.js";
+import { htmlToText, redactUrlCredentials, sanitizeGocdJson } from "@/client/sanitize.js";
 import { GocdApiError } from "@/utils/responses.js";
 
 const BASE = "https://gocd.example.com";
@@ -85,6 +85,33 @@ describe("sanitizeGocdJson()", () => {
 
     it("passes numbers, booleans, and null through", () => {
         expect(sanitizeGocdJson({ count: 3, ok: false, cause: null })).toEqual({ count: 3, ok: false, cause: null });
+    });
+});
+
+describe("htmlToText()", () => {
+    it("turns links, br variants, and entities into plain text", () => {
+        const html = "Affected <a href='/go/pipelines/x'>x</a>.<br>STDERR <BR/>fatal &amp; caf&#233; caf&eacute;";
+
+        expect(htmlToText(html)).toBe("Affected x.\nSTDERR \nfatal & caf\u00e9 caf\u00e9");
+    });
+
+    it("drops tags with > inside quoted attributes", () => {
+        expect(htmlToText("before <a title='1 > 0'>link</a> after")).toBe("before link after");
+    });
+
+    it("re-masks credentials that markup interrupted or entities encoded", () => {
+        expect(htmlToText("Clone https://bot:<b>ghp_secret</b>@github.com/o/r")).toBe(
+            "Clone https://***@github.com/o/r",
+        );
+        expect(htmlToText("Clone https://bot:ghp_secret&#64;github.com/o/r")).toBe("Clone https://***@github.com/o/r");
+    });
+
+    it("keeps a lone < as text and never scans quadratically", () => {
+        const input = `retries < 3 ${"a".repeat(50)}${"<x".repeat(50_000)}`;
+        const startedAt = performance.now();
+
+        expect(htmlToText(input).startsWith("retries < 3 ")).toBe(true);
+        expect(performance.now() - startedAt).toBeLessThan(500);
     });
 });
 

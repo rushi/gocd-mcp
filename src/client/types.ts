@@ -309,6 +309,14 @@ export interface AgentJobRunHistory {
     pagination: ApiPagination;
 }
 
+// Server Health Message Types (Accept v1). The API sends `detail` as HTML; the client returns it as plain text.
+export interface ServerHealthMessage {
+    message: string;
+    detail: string;
+    level: "WARNING" | "ERROR";
+    time: string;
+}
+
 // Artifact Store Types (Accept v1)
 export interface ArtifactStoresResponse {
     _embedded: { artifact_stores: GocdDocument[] };

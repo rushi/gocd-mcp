@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
+import type { ServerHealthMessage } from "@/client/types.js";
 import { GocdApiError } from "@/utils/responses.js";
 import { handleStageTool } from "@/tools/stages.js";
 import { handlePipelineTool } from "@/tools/pipelines.js";
@@ -31,6 +32,7 @@ describe("Tool handlers", () => {
             listArtifactStores: vi.fn().mockResolvedValue([]),
             getArtifactStore: vi.fn().mockResolvedValue({ id: "s3" }),
             getArtifactConfig: vi.fn().mockResolvedValue({ artifacts_dir: "artifacts" }),
+            getServerHealthMessages: vi.fn().mockResolvedValue([]),
         } as unknown as BoundGoCDClient;
     });
 
@@ -224,6 +226,19 @@ describe("Tool handlers", () => {
         });
     });
 
+    describe("server tools", () => {
+        it("returns the health messages the client fetched", async () => {
+            const gocdClient = { withToken: vi.fn().mockReturnValue(client) } as unknown as GoCDClient;
+            const health: ServerHealthMessage[] = [{ message: "m", detail: "d", level: "ERROR", time: "t" }];
+            vi.mocked(client.getServerHealthMessages).mockResolvedValue(health);
+
+            const result = await handleToolCall(gocdClient, "t", "get_server_health_messages", {});
+
+            expect(result.isError).toBeUndefined();
+            expect(JSON.parse(result.content[0].text)).toEqual(health);
+        });
+    });
+
     describe("generated input schemas", () => {
         const findInputSchema = (name: string) => allTools.find((tool) => tool.name === name)?.inputSchema;
 
@@ -291,7 +306,14 @@ describe("Tool handlers", () => {
             const names = allTools.map(({ name }) => name);
 
             expect(new Set(names).size).toBe(names.length);
-            expect(names).toEqual(expect.arrayContaining(["list_agents", "list_materials", "get_artifact_config"]));
+            expect(names).toEqual(
+                expect.arrayContaining([
+                    "list_agents",
+                    "list_materials",
+                    "get_artifact_config",
+                    "get_server_health_messages",
+                ]),
+            );
         });
 
         it("routes to the handler that owns the tool", async () => {

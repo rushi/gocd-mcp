@@ -11,6 +11,7 @@ import { jobTools, handleJobTool } from "./jobs.js";
 import { materialTools, handleMaterialTool } from "./materials.js";
 import { agentTools, handleAgentTool } from "./agents.js";
 import { artifactTools, handleArtifactTool } from "./artifacts.js";
+import { serverTools, handleServerTool } from "./server.js";
 
 interface ToolArea {
     area: string;
@@ -25,6 +26,7 @@ const toolAreas: ToolArea[] = [
     { area: "material", tools: materialTools, handle: handleMaterialTool },
     { area: "agent", tools: agentTools, handle: handleAgentTool },
     { area: "artifact", tools: artifactTools, handle: handleArtifactTool },
+    { area: "server", tools: serverTools, handle: handleServerTool },
 ];
 
 /** The Zod schema that parses a tool's arguments is also the JSON Schema clients see, so the two cannot drift. */
