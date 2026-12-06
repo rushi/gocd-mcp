@@ -3,7 +3,7 @@ import compress from "@fastify/compress";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
-import { castArray } from "lodash-es";
+import { castArray } from "es-toolkit/compat";
 import { randomUUID } from "crypto";
 import { ServerResponse } from "node:http";
 import { GoCDClient } from "@/client/gocd-client.js";

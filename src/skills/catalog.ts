@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { sortBy, sumBy } from "lodash-es";
+import { sortBy, sumBy } from "es-toolkit";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { debug } from "@/utils/debug.js";
@@ -224,7 +224,7 @@ export async function loadSkillCatalog(dir: URL | string = DEFAULT_SKILLS_DIR): 
         });
     }
 
-    const entries = sortBy(unsortedEntries, ({ frontmatter }) => frontmatter.name);
+    const entries = sortBy(unsortedEntries, [({ frontmatter }) => frontmatter.name]);
     const entriesByUri = new Map(entries.map((entry) => [entry.uri, entry]));
     debug.skills("Loaded %d skills from %s", entries.length, root);
 
