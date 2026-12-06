@@ -18,6 +18,7 @@ describe("Tool handlers", () => {
             getStageHistory: vi.fn().mockResolvedValue({ stages: [], nextCursor: 5 }),
             runFailedJobs: vi.fn().mockResolvedValue({ success: true }),
             runSelectedJobs: vi.fn().mockResolvedValue({ success: true }),
+            listPipelines: vi.fn().mockResolvedValue([]),
             comparePipelineInstances: vi.fn().mockResolvedValue({ changes: [] }),
             getPipelineConfig: vi.fn().mockResolvedValue({ name: "p" }),
             listPipelineGroups: vi.fn().mockResolvedValue([]),
@@ -88,6 +89,71 @@ describe("Tool handlers", () => {
 
             expect(client.listPipelineGroups).toHaveBeenCalled();
             expect(client.getPipelineGroup).toHaveBeenCalledWith("g");
+        });
+
+        it("searches pipeline names case-insensitively across all groups", async () => {
+            vi.mocked(client.listPipelineGroups).mockResolvedValue([
+                { name: "Deployment", pipelines: ["deploy-x2-staging-api-worker", "deploy-m01-migrator"] },
+                { name: "X2-API", pipelines: ["feat-XS-2029-sms-billing.rushi.x2-api"] },
+            ]);
+
+            const result = await handlePipelineTool(client, "search_pipelines", { query: "DEPLOY" });
+            const body = JSON.parse(result.content[0].text);
+
+            expect(body).toEqual({
+                matches: [
+                    { name: "deploy-x2-staging-api-worker", group: "Deployment" },
+                    { name: "deploy-m01-migrator", group: "Deployment" },
+                ],
+                source: "all pipelines",
+            });
+        });
+
+        it("narrows search by group substring", async () => {
+            vi.mocked(client.listPipelineGroups).mockResolvedValue([
+                { name: "Ansible-Build", pipelines: ["build-base-ami-ubuntu24"] },
+                { name: "master", pipelines: ["x2-staging"] },
+            ]);
+
+            const result = await handlePipelineTool(client, "search_pipelines", { group: "ansible" });
+
+            expect(JSON.parse(result.content[0].text).matches).toEqual([
+                { name: "build-base-ami-ubuntu24", group: "Ansible-Build" },
+            ]);
+        });
+
+        it("returns no matches when nothing fits", async () => {
+            vi.mocked(client.listPipelineGroups).mockResolvedValue([{ name: "master", pipelines: ["x2-staging"] }]);
+
+            const result = await handlePipelineTool(client, "search_pipelines", { query: "nonexistent" });
+
+            expect(JSON.parse(result.content[0].text)).toEqual({ matches: [], source: "all pipelines" });
+        });
+
+        it("falls back to the dashboard when the admin API denies access", async () => {
+            vi.mocked(client.listPipelineGroups).mockRejectedValue(
+                new GocdApiError(403, "Forbidden", "/api/admin/pipeline_groups"),
+            );
+            vi.mocked(client.listPipelines).mockResolvedValue([
+                { name: "x2-seller-development", group: "master", locked: false, pauseInfo: null },
+            ]);
+
+            const result = await handlePipelineTool(client, "search_pipelines", { query: "seller" });
+            const body = JSON.parse(result.content[0].text);
+
+            expect(body.matches).toEqual([{ name: "x2-seller-development", group: "master" }]);
+            expect(body.source).toBe("pipelines visible to your token (admin access denied)");
+        });
+
+        it("propagates admin API failures other than permission errors", async () => {
+            vi.mocked(client.listPipelineGroups).mockRejectedValue(
+                new GocdApiError(500, "Internal Server Error", "/api/admin/pipeline_groups"),
+            );
+
+            const result = await handlePipelineTool(client, "search_pipelines", { query: "x" });
+
+            expect(result.isError).toBe(true);
+            expect(client.listPipelines).not.toHaveBeenCalled();
         });
     });
 

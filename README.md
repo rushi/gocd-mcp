@@ -41,6 +41,7 @@ See [Configuration](docs/configuration.md) for TLS certificates, all environment
 ### Pipeline management
 
 - `list_pipelines` - Browse pipelines with their groups and pause status
+- `search_pipelines` - Find pipelines by name or group substring; covers all pipelines with admin rights, your visible pipelines otherwise
 - `get_pipeline_status` - Check whether a pipeline is running, paused, or locked
 - `get_pipeline_history` - View recent pipeline runs and results
 - `get_pipeline_instance` - Get details for a pipeline run

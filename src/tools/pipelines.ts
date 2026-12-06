@@ -5,6 +5,7 @@ import {
     formatSuccessResponse,
     formatToolError,
     formatUnknownToolError,
+    GocdApiError,
     ToolResult,
 } from "@/utils/responses.js";
 import { noArgsSchema, ToolDefinition } from "./tool-definition.js";
@@ -62,12 +63,31 @@ export const getPipelineGroupSchema = z.object({
     groupName: z.string().describe("Name of the pipeline group"),
 });
 
+export const searchPipelinesSchema = z.object({
+    query: z
+        .string()
+        .optional()
+        .describe(
+            "Substring matched against pipeline names, case-insensitive, e.g. 'deploy' or a ticket key like 'XS-1915'",
+        ),
+    group: z
+        .string()
+        .optional()
+        .describe("Substring matched against pipeline group names, case-insensitive, e.g. 'ansible'"),
+});
+
 export const pipelineTools: ToolDefinition[] = [
     {
         name: "list_pipelines",
         description:
             "List all pipelines in the GoCD server with their groups and pause status. Use this to discover available pipelines, check which pipelines are paused, or browse the pipeline catalog. Good starting point when you don't know the exact pipeline name.",
         schema: noArgsSchema,
+    },
+    {
+        name: "search_pipelines",
+        description:
+            "Search pipelines by name substring, optionally narrowing by pipeline group. Use for 'find the deploy pipeline', 'is there a pipeline for XS-1915', or when you only know part of a pipeline name. Matches are case-insensitive substrings. Covers every pipeline on the server via the admin API, falling back to the pipelines visible to your token when admin access is denied. Returns name and group only: use get_pipeline_status for pause and lock state, and get_pipeline_history or get_pipeline_instance for runs. With no filters, returns every pipeline.",
+        schema: searchPipelinesSchema,
     },
     {
         name: "get_pipeline_status",
@@ -131,6 +151,26 @@ export const pipelineTools: ToolDefinition[] = [
     },
 ];
 
+async function listSearchablePipelines(client: BoundGoCDClient) {
+    try {
+        const groups = await client.listPipelineGroups();
+        const pipelines = groups.flatMap(({ name, pipelines }) =>
+            pipelines.map((pipeline) => ({ name: pipeline, group: name })),
+        );
+        return { pipelines, source: "all pipelines" };
+    } catch (error) {
+        const isPermissionError = error instanceof GocdApiError && [401, 403].includes(error.statusCode);
+        if (!isPermissionError) {
+            throw error;
+        }
+        const pipelines = await client.listPipelines();
+        return {
+            pipelines: pipelines.map(({ name, group }) => ({ name, group })),
+            source: "pipelines visible to your token (admin access denied)",
+        };
+    }
+}
+
 export async function handlePipelineTool(
     client: BoundGoCDClient,
     toolName: string,
@@ -141,6 +181,19 @@ export async function handlePipelineTool(
             case "list_pipelines": {
                 const pipelines = await client.listPipelines();
                 return formatJsonResponse(pipelines);
+            }
+
+            case "search_pipelines": {
+                const { query, group } = searchPipelinesSchema.parse(args);
+                const { pipelines, source } = await listSearchablePipelines(client);
+                const nameNeedle = query?.toLowerCase();
+                const groupNeedle = group?.toLowerCase();
+                const matches = pipelines.filter(
+                    ({ name, group: groupName }) =>
+                        (!nameNeedle || name.toLowerCase().includes(nameNeedle)) &&
+                        (!groupNeedle || groupName.toLowerCase().includes(groupNeedle)),
+                );
+                return formatJsonResponse({ matches, source });
             }
 
             case "get_pipeline_status": {
