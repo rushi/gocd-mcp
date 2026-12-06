@@ -94,7 +94,7 @@ See [Configuration](docs/configuration.md) for TLS certificates, all environment
 
 The server also serves workflow skills through the MCP Skills extension (`io.modelcontextprotocol/skills`). A client that supports it loads a skill's instructions only when a task needs them.
 
-- `gocd-triage-failure` (`skill://gocd-triage-failure/SKILL.md`): why a pipeline, stage, or job failed. Reads JUnit results before console logs, separates flaky from broken, and ties the first red run to its commits.
+- `gocd-triage-failure` (`skill://gocd-triage-failure/SKILL.md`): why a pipeline, stage, or job failed. Reads JUnit results before console logs, separates flaky from broken, and lists candidate commits between the last passing and first failing run when both job boundaries are known and their pipeline counters differ. Reruns within the same pipeline counter are reported as a limitation.
 - `gocd-safe-operations` (`skill://gocd-safe-operations/SKILL.md`): checks the target and its state before a trigger, cancel, pause, unpause, or rerun, makes one change at a time, and reports the result.
 
 Claude Code v2.1.331 and later lists them as `<server-name>:gocd-triage-failure` and `<server-name>:gocd-safe-operations`. Team and Enterprise organizations must turn on Skills over MCP first. See [Client setup](docs/clients.md#skills-in-claude-code).
