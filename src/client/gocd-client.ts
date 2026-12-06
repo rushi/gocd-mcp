@@ -1,11 +1,11 @@
 import got, { Got, HTTPError } from "got";
 import pino from "pino";
-import { isEmpty, isNil, castArray, isString, unescape } from "lodash-es";
+import { isEmpty, isNil, castArray, isString } from "lodash-es";
 import qs from "qs";
 import { XMLParser } from "fast-xml-parser";
 import { GocdConfig } from "@/config.js";
 import { GocdApiError } from "@/utils/responses.js";
-import { redactUrlCredentials, sanitizeGocdJson } from "./sanitize.js";
+import { htmlToText, redactUrlCredentials, sanitizeGocdJson } from "./sanitize.js";
 import { debug } from "@/utils/debug.js";
 import {
     Pipeline,
@@ -449,11 +449,7 @@ export class BoundGoCDClient {
 
     async getServerHealthMessages(): Promise<ServerHealthMessage[]> {
         const messages = await this.get<ServerHealthMessage[]>("/server_health_messages", "v1");
-        // GoCD renders `detail` as HTML (links, `<br>`); tools want plain text.
-        return messages.map(({ detail, ...message }) => ({
-            ...message,
-            detail: unescape(detail.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")),
-        }));
+        return messages.map(({ detail, ...message }) => ({ ...message, detail: htmlToText(detail) }));
     }
 
     async getJobHistory(pipeline: string, stage: string, job: string, pageSize?: number): Promise<JobHistory> {

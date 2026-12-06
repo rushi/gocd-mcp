@@ -570,6 +570,31 @@ describe("GocdClient API Endpoints", () => {
             ]);
         });
 
+        it("re-masks credentials and decodes numeric entities end to end", async () => {
+            nock("https://gocd.example.com")
+                .get("/go/api/server_health_messages")
+                .matchHeader("Accept", "application/vnd.go.cd.v1+json")
+                .reply(200, [
+                    {
+                        message: "Modification check failed",
+                        detail: "STDERR: remote https://bot:<b>ghp_secret</b>@github.com/org/repo.git caf&#233;",
+                        level: "ERROR",
+                        time: "2026-12-06T12:32:57Z",
+                    },
+                ]);
+
+            const messages = await bound.getServerHealthMessages();
+
+            expect(messages).toEqual([
+                {
+                    message: "Modification check failed",
+                    detail: "STDERR: remote https://***@github.com/org/repo.git caf\u00e9",
+                    level: "ERROR",
+                    time: "2026-12-06T12:32:57Z",
+                },
+            ]);
+        });
+
         it("should return an empty array when the server has no messages", async () => {
             nock("https://gocd.example.com").get("/go/api/server_health_messages").reply(200, []);
 

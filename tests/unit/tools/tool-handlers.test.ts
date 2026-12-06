@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
+import type { ServerHealthMessage } from "@/client/types.js";
 import { GocdApiError } from "@/utils/responses.js";
 import { handleStageTool } from "@/tools/stages.js";
 import { handlePipelineTool } from "@/tools/pipelines.js";
@@ -222,6 +223,19 @@ describe("Tool handlers", () => {
             const result = await handleArtifactTool(client, "nope", {});
 
             expect(result.content[0].text).toBe("Unknown artifact tool: nope");
+        });
+    });
+
+    describe("server tools", () => {
+        it("returns the health messages the client fetched", async () => {
+            const gocdClient = { withToken: vi.fn().mockReturnValue(client) } as unknown as GoCDClient;
+            const health: ServerHealthMessage[] = [{ message: "m", detail: "d", level: "ERROR", time: "t" }];
+            vi.mocked(client.getServerHealthMessages).mockResolvedValue(health);
+
+            const result = await handleToolCall(gocdClient, "t", "get_server_health_messages", {});
+
+            expect(result.isError).toBeUndefined();
+            expect(JSON.parse(result.content[0].text)).toEqual(health);
         });
     });
 
