@@ -13,16 +13,18 @@ RUN npm ci
 COPY . .
 
 # Build the application
-RUN npm run build
+# tsc for the typecheck, then the bundle the runtime stages ship: a single
+# self-contained file per entry point, so node_modules never enters an image.
+RUN npm run build && npm run build:bundle
 
 # AWS Lambda target. Build with --target lambda.
 FROM public.ecr.aws/lambda/nodejs:24 AS lambda
 
 WORKDIR ${LAMBDA_TASK_ROOT}
 
-COPY package*.json ./
-RUN npm ci --omit=dev && \
-    npm cache clean --force
+# package.json only for its "type": "module" field; the dist bundle has no
+# runtime dependencies.
+COPY package.json ./
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/skills ./skills
@@ -39,10 +41,9 @@ RUN groupadd -g 10001 appuser && \
 
 WORKDIR /app
 
-# Copy package files and install only production dependencies
-COPY package*.json ./
-RUN npm ci --only=production && \
-    npm cache clean --force
+# package.json only for its "type": "module" field; the dist bundle has no
+# runtime dependencies.
+COPY package.json ./
 
 # Copy built application from builder stage with proper ownership
 COPY --from=builder --chown=10001:10001 /app/dist ./dist
