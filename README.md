@@ -41,6 +41,7 @@ See [Configuration](docs/configuration.md) for TLS certificates, all environment
 ### Pipeline management
 
 - `list_pipelines` - Browse pipelines with their groups and pause status
+- `search_pipelines` - Find pipelines by name or group substring; covers all pipelines with admin rights, your visible pipelines otherwise
 - `get_pipeline_status` - Check whether a pipeline is running, paused, or locked
 - `get_pipeline_history` - View recent pipeline runs and results
 - `get_pipeline_instance` - Get details for a pipeline run
@@ -88,6 +89,15 @@ See [Configuration](docs/configuration.md) for TLS certificates, all environment
 - "Show me why the build failed"
 - "List all pipelines"
 - "Trigger the deployment stage"
+
+## Skills
+
+The server also serves workflow skills through the MCP Skills extension (`io.modelcontextprotocol/skills`). A client that supports it loads a skill's instructions only when a task needs them.
+
+- `gocd-triage-failure` (`skill://gocd-triage-failure/SKILL.md`): why a pipeline, stage, or job failed. Reads JUnit results before console logs, separates flaky from broken, and lists candidate commits between the last passing and first failing run when both job boundaries are known and their pipeline counters differ. Reruns within the same pipeline counter are reported as a limitation.
+- `gocd-safe-operations` (`skill://gocd-safe-operations/SKILL.md`): checks the target and its state before a trigger, cancel, pause, unpause, or rerun, makes one change at a time, and reports the result.
+
+Claude Code v2.1.331 and later lists them as `<server-name>:gocd-triage-failure` and `<server-name>:gocd-safe-operations`. Team and Enterprise organizations must turn on Skills over MCP first. See [Client setup](docs/clients.md#skills-in-claude-code).
 
 ## Connect an AI client
 

@@ -8,4 +8,5 @@ export const debug = {
     tools: createDebug(`${NAMESPACE}:tools`),
     client: createDebug(`${NAMESPACE}:client`),
     session: createDebug(`${NAMESPACE}:session`),
+    skills: createDebug(`${NAMESPACE}:skills`),
 };

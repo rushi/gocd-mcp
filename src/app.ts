@@ -8,6 +8,7 @@ import { randomUUID } from "crypto";
 import { ServerResponse } from "node:http";
 import { GoCDClient } from "@/client/gocd-client.js";
 import { createServer } from "@/server.js";
+import { loadSkillCatalog, SkillCatalog } from "@/skills/catalog.js";
 import { runWithRequestToken } from "@/request-context.js";
 import { debug } from "@/utils/debug.js";
 import packageJson from "../package.json" with { type: "json" };
@@ -35,7 +36,12 @@ async function handleTransportRequest(
     debug.http("MCP request completed: %s %s", request.method, request.url);
 }
 
-async function handleStatelessRequest(client: GoCDClient, request: FastifyRequest, reply: FastifyReply) {
+async function handleStatelessRequest(
+    client: GoCDClient,
+    skills: SkillCatalog,
+    request: FastifyRequest,
+    reply: FastifyReply,
+) {
     if (request.method !== "POST") {
         reply
             .code(405)
@@ -48,7 +54,7 @@ async function handleStatelessRequest(client: GoCDClient, request: FastifyReques
         return;
     }
 
-    const mcpServer = createServer(client);
+    const mcpServer = createServer(client, {}, skills);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
 
     try {
@@ -61,6 +67,7 @@ async function handleStatelessRequest(client: GoCDClient, request: FastifyReques
 
 export async function createApp(client: GoCDClient, options: AppOptions = {}) {
     const { stateless = false, sessionTtlMs = DEFAULT_SESSION_TTL_MS } = options;
+    const skills = await loadSkillCatalog();
     const fastify = Fastify({ logger: false });
     const sessions = new Map<string, McpSession>();
 
@@ -157,7 +164,7 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
 
                 let sessionIdForServer: string | undefined;
                 let sessionForServer: McpSession | undefined;
-                const mcpServer = createServer(client, {
+                const lifecycle = {
                     onToolStart: () => {
                         if (!sessionForServer) {
                             return;
@@ -172,7 +179,8 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
 
                         endSessionActivity(sessionIdForServer, sessionForServer);
                     },
-                });
+                };
+                const mcpServer = createServer(client, lifecycle, skills);
                 const newTransport = new StreamableHTTPServerTransport({
                     sessionIdGenerator: () => randomUUID(),
                     onsessioninitialized: (id) => {
@@ -230,7 +238,7 @@ export async function createApp(client: GoCDClient, options: AppOptions = {}) {
         debug.http("MCP request received: %s %s (sessionId: %s)", request.method, request.url, sessionId ?? "none");
         return runWithRequestToken(token, async () => {
             if (stateless) {
-                await handleStatelessRequest(client, request, reply);
+                await handleStatelessRequest(client, skills, request, reply);
                 return;
             }
 

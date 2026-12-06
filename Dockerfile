@@ -25,6 +25,7 @@ RUN npm ci --omit=dev && \
     npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/skills ./skills
 
 CMD [ "dist/lambda.handler" ]
 
@@ -45,6 +46,7 @@ RUN npm ci --only=production && \
 
 # Copy built application from builder stage with proper ownership
 COPY --from=builder --chown=10001:10001 /app/dist ./dist
+COPY --from=builder --chown=10001:10001 /app/skills ./skills
 
 # Create writable directories for read-only root filesystem compatibility
 # Node.js may need /tmp for temporary files
