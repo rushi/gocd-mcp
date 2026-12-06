@@ -1,5 +1,5 @@
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
-import { omit } from "lodash-es";
+import { omit } from "es-toolkit";
 import { z } from "zod";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 import { formatUnknownToolError, ToolResult } from "@/utils/responses.js";
@@ -31,7 +31,7 @@ const toolAreas: ToolArea[] = [
 
 /** The Zod schema that parses a tool's arguments is also the JSON Schema clients see, so the two cannot drift. */
 function buildMcpTool({ name, description, schema }: ToolDefinition): Tool {
-    const inputSchema = omit(z.toJSONSchema(schema), "$schema") as Tool["inputSchema"];
+    const inputSchema = omit(z.toJSONSchema(schema), ["$schema"]) as Tool["inputSchema"];
     return { name, description, inputSchema };
 }
 

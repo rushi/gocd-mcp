@@ -1,6 +1,7 @@
 import got, { Got, HTTPError } from "got";
 import pino from "pino";
-import { isEmpty, isNil, castArray, isString } from "lodash-es";
+import { isNil, isString } from "es-toolkit";
+import { castArray, isEmpty } from "es-toolkit/compat";
 import qs from "qs";
 import { XMLParser } from "fast-xml-parser";
 import { GocdConfig } from "@/config.js";

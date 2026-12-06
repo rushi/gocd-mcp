@@ -1,5 +1,5 @@
 import { decodeHTMLStrict } from "entities";
-import { isPlainObject, isString } from "lodash-es";
+import { isPlainObject, isString } from "es-toolkit";
 
 const LINKS_KEY = "_links";
 const URL_USERINFO = /([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#"<>]+@/gi;
