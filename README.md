@@ -67,6 +67,10 @@ See [Configuration](docs/configuration.md) for TLS certificates, all environment
 - `list_agents` / `get_agent` - Agent state, disk space, and current job
 - `get_agent_job_run_history` - Jobs an agent has run
 
+### Server health
+
+- `get_server_health_messages` - Server-wide errors and warnings, the same list the UI's "Error and warning messages" modal shows (failed material checks, hung jobs)
+
 ### Artifact configuration (admin)
 
 - `list_artifact_stores` / `get_artifact_store` - External artifact store plugins

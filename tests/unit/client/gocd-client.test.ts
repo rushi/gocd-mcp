@@ -539,4 +539,43 @@ describe("GocdClient API Endpoints", () => {
             expect(result).toEqual({ success: true });
         });
     });
+
+    describe("getServerHealthMessages()", () => {
+        const serverMessages = [
+            {
+                message: "Modification check failed for material: URL: https://github.com/org/repo.git, Branch: gone",
+                detail: "Affected pipelines are <a href='/go/pipelines/deploys/value'>deploys</a>.<br/>STDERR: fatal: Remote branch gone not found in upstream origin (url=&amp;branch)",
+                level: "ERROR",
+                time: "2026-12-06T12:32:56Z",
+            },
+        ];
+
+        it("should fetch server health messages as plain text", async () => {
+            nock("https://gocd.example.com")
+                .get("/go/api/server_health_messages")
+                .matchHeader("Accept", "application/vnd.go.cd.v1+json")
+                .matchHeader("Authorization", "Bearer test-token")
+                .reply(200, serverMessages);
+
+            const messages = await bound.getServerHealthMessages();
+
+            expect(messages).toEqual([
+                {
+                    message:
+                        "Modification check failed for material: URL: https://github.com/org/repo.git, Branch: gone",
+                    detail: "Affected pipelines are deploys.\nSTDERR: fatal: Remote branch gone not found in upstream origin (url=&branch)",
+                    level: "ERROR",
+                    time: "2026-12-06T12:32:56Z",
+                },
+            ]);
+        });
+
+        it("should return an empty array when the server has no messages", async () => {
+            nock("https://gocd.example.com").get("/go/api/server_health_messages").reply(200, []);
+
+            const messages = await bound.getServerHealthMessages();
+
+            expect(messages).toEqual([]);
+        });
+    });
 });

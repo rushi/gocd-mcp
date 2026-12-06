@@ -1,6 +1,6 @@
 import got, { Got, HTTPError } from "got";
 import pino from "pino";
-import { isEmpty, isNil, castArray, isString } from "lodash-es";
+import { isEmpty, isNil, castArray, isString, unescape } from "lodash-es";
 import qs from "qs";
 import { XMLParser } from "fast-xml-parser";
 import { GocdConfig } from "@/config.js";
@@ -42,6 +42,7 @@ import {
     AgentJobRunHistory,
     AgentJobRunHistoryOptions,
     ArtifactStoresResponse,
+    ServerHealthMessage,
 } from "./types.js";
 
 function getCursorParam(href: string | undefined, name: string): number | undefined {
@@ -196,7 +197,9 @@ export class BoundGoCDClient {
                 throw apiError;
             }
 
-            if (response.statusCode === 202 || response.statusCode === 204 || isEmpty(response.body)) {
+            // An empty JSON array is a meaningful empty list (e.g. server health messages), not an empty body.
+            const hasEmptyBody = isEmpty(response.body) && !Array.isArray(response.body);
+            if (response.statusCode === 202 || response.statusCode === 204 || hasEmptyBody) {
                 return { success: true } as T;
             }
 
@@ -442,6 +445,15 @@ export class BoundGoCDClient {
     async getArtifactConfig(): Promise<GocdDocument> {
         const url = "/admin/config/server/artifact_config";
         return this.get<GocdDocument>(url, "v1");
+    }
+
+    async getServerHealthMessages(): Promise<ServerHealthMessage[]> {
+        const messages = await this.get<ServerHealthMessage[]>("/server_health_messages", "v1");
+        // GoCD renders `detail` as HTML (links, `<br>`); tools want plain text.
+        return messages.map(({ detail, ...message }) => ({
+            ...message,
+            detail: unescape(detail.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")),
+        }));
     }
 
     async getJobHistory(pipeline: string, stage: string, job: string, pageSize?: number): Promise<JobHistory> {

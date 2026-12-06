@@ -31,6 +31,7 @@ describe("Tool handlers", () => {
             listArtifactStores: vi.fn().mockResolvedValue([]),
             getArtifactStore: vi.fn().mockResolvedValue({ id: "s3" }),
             getArtifactConfig: vi.fn().mockResolvedValue({ artifacts_dir: "artifacts" }),
+            getServerHealthMessages: vi.fn().mockResolvedValue([]),
         } as unknown as BoundGoCDClient;
     });
 
@@ -291,7 +292,14 @@ describe("Tool handlers", () => {
             const names = allTools.map(({ name }) => name);
 
             expect(new Set(names).size).toBe(names.length);
-            expect(names).toEqual(expect.arrayContaining(["list_agents", "list_materials", "get_artifact_config"]));
+            expect(names).toEqual(
+                expect.arrayContaining([
+                    "list_agents",
+                    "list_materials",
+                    "get_artifact_config",
+                    "get_server_health_messages",
+                ]),
+            );
         });
 
         it("routes to the handler that owns the tool", async () => {
