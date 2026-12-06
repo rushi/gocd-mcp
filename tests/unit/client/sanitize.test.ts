@@ -90,9 +90,9 @@ describe("sanitizeGocdJson()", () => {
 
 describe("htmlToText()", () => {
     it("turns links, br variants, and entities into plain text", () => {
-        const html = "Affected <a href='/go/pipelines/x'>x</a>.<br>STDERR <BR/>fatal &amp; caf&#233;";
+        const html = "Affected <a href='/go/pipelines/x'>x</a>.<br>STDERR <BR/>fatal &amp; caf&#233; caf&eacute;";
 
-        expect(htmlToText(html)).toBe("Affected x.\nSTDERR \nfatal & caf\u00e9");
+        expect(htmlToText(html)).toBe("Affected x.\nSTDERR \nfatal & caf\u00e9 caf\u00e9");
     });
 
     it("drops tags with > inside quoted attributes", () => {

@@ -1,4 +1,5 @@
-import { isPlainObject, isString, unescape } from "lodash-es";
+import { decodeHTMLStrict } from "entities";
+import { isPlainObject, isString } from "lodash-es";
 
 const LINKS_KEY = "_links";
 const URL_USERINFO = /([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#"<>]+@/gi;
@@ -11,19 +12,11 @@ export function redactUrlCredentials(text: string): string {
 
 const BR_TAG = /^<br\s*\/?>$/i;
 
-/** Decodes numeric character references (`&#233;`, `&#xe9;`) that lodash's `unescape` leaves alone. */
-function decodeNumericEntities(text: string): string {
-    return text.replace(/&#x([0-9a-f]+);|&#(\d+);/gi, (entity, hex: string, dec: string) => {
-        const code = hex ? Number.parseInt(hex, 16) : Number.parseInt(dec, 10);
-        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-    });
-}
-
 /**
  * Converts the HTML GoCD puts in health message details (links, `<br>`) to plain text in one linear
  * pass: `<br>` becomes a newline, other tags drop without tripping on `>` inside quoted attributes,
- * entities decode, and URL credentials re-mask. Decoding runs before the mask so an encoded `@`
- * (`&#64;`) cannot smuggle userinfo past it.
+ * named and numeric entities decode, and URL credentials re-mask after them, so an encoded `@`
+ * (`&#64;`) cannot smuggle userinfo past the mask.
  */
 export function htmlToText(html: string): string {
     let text = "";
@@ -65,7 +58,7 @@ export function htmlToText(html: string): string {
         cursor = close + 1;
     }
 
-    return redactUrlCredentials(decodeNumericEntities(unescape(text)));
+    return redactUrlCredentials(decodeHTMLStrict(text));
 }
 
 /**
