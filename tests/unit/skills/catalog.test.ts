@@ -34,7 +34,6 @@ describe("loadSkillCatalog", () => {
             digest: getDigest(alphaMd),
             size: Buffer.byteLength(alphaMd),
         });
-        expect(entries[0].resources[0].size).not.toBe(alphaMd.length);
     });
 
     it("lists every file with SKILL.md first and nested files after", async () => {

@@ -180,7 +180,7 @@ async function loadSkill(root: string, skillName: string): Promise<LoadedFile[]>
 async function listSkillNames(root: string): Promise<string[]> {
     try {
         const dirents = await readdir(root, { withFileTypes: true });
-        const visibleDirents = dirents.filter(({ name }) => !name.startsWith("."));
+        const visibleDirents = dirents.filter(({ name }) => !isHidden(name));
         const symlinked = visibleDirents.find((dirent) => dirent.isSymbolicLink());
         if (symlinked) {
             throw new SkillCatalogError(`${symlinked.name}: symlinks are not supported`);

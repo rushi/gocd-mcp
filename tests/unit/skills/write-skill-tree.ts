@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 
 const createdDirs: string[] = [];
 
-/** Writes each relative path under a fresh temp directory and returns that directory. */
 export async function writeSkillTree(files: Record<string, string | Buffer>): Promise<string> {
     const root = await mkdtemp(join(tmpdir(), "gocd-skills-"));
     createdDirs.push(root);
