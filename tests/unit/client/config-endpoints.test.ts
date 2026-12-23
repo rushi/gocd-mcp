@@ -175,46 +175,30 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
     });
 
     describe("agent endpoints", () => {
-        it("summarizes agents with v7", async () => {
-            mockGet("/go/api/agents", "v7").reply(200, {
-                _embedded: {
-                    agents: [
-                        {
-                            ...LINKS,
-                            uuid: "u1",
-                            hostname: "h1",
-                            ip_address: "10.0.0.1",
-                            operating_system: "Linux",
-                            agent_config_state: "Enabled",
-                            agent_state: "Building",
-                            build_state: "Building",
-                            free_space: 100,
-                            environments: [{ name: "prod", origin: {} }],
-                            elastic_plugin_id: "ecs",
-                            build_details: { ...LINKS, pipeline_name: "p", stage_name: "s", job_name: "j" },
-                        },
-                    ],
-                },
-            });
+        it("returns every agent field with v7 and drops _links", async () => {
+            const buildDetails = { pipeline_name: "p", stage_name: "s", job_name: "j" };
+            const agent = {
+                uuid: "u1",
+                hostname: "h1",
+                ip_address: "10.0.0.1",
+                sandbox: "/var/lib/go-agent",
+                operating_system: "Linux",
+                agent_version: "25.1.0",
+                agent_bootstrapper_version: "25.1.0",
+                agent_config_state: "Enabled",
+                agent_state: "Building",
+                build_state: "Building",
+                free_space: 100,
+                resources: [],
+                environments: [{ name: "prod", origin: { type: "gocd" } }],
+                elastic_plugin_id: "ecs",
+                elastic_agent_id: "e1",
+                build_details: buildDetails,
+            };
+            const agentWithLinks = { ...LINKS, ...agent, build_details: { ...LINKS, ...buildDetails } };
+            mockGet("/go/api/agents", "v7").reply(200, { _embedded: { agents: [agentWithLinks] } });
 
-            const agents = await bound.listAgents();
-
-            expect(agents).toEqual([
-                {
-                    uuid: "u1",
-                    hostname: "h1",
-                    building: { pipeline: "p", stage: "s", job: "j" },
-                    freeSpace: 100,
-                    ipAddress: "10.0.0.1",
-                    resources: [],
-                    agentState: "Building",
-                    buildState: "Building",
-                    configState: "Enabled",
-                    operatingSystem: "Linux",
-                    elasticPluginId: "ecs",
-                    environments: ["prod"],
-                },
-            ]);
+            expect(await bound.listAgents()).toEqual([agent]);
         });
 
         it("fetches one agent with v7 and drops _links", async () => {

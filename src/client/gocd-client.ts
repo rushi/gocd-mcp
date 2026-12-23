@@ -38,9 +38,7 @@ import {
     MaterialsResponse,
     MaterialModifications,
     MaterialModificationsResponse,
-    AgentResponse,
     AgentsResponse,
-    AgentSummary,
     AgentJobRunHistory,
     AgentJobRunHistoryOptions,
     ArtifactStore,
@@ -76,31 +74,6 @@ function summarizePipelineGroup({ name, pipelines, authorization }: PipelineGrou
 function summarizeMaterial({ type, fingerprint, attributes }: MaterialConfig): MaterialSummary {
     const { name, url, branch, pipeline, stage } = attributes;
     return { type, fingerprint, name: name ?? undefined, url, branch, pipeline, stage };
-}
-
-function summarizeAgent(agent: AgentResponse): AgentSummary {
-    const { uuid, hostname, ip_address: ipAddress, operating_system: operatingSystem } = agent;
-    const { agent_config_state: configState, agent_state: agentState, build_state: buildState } = agent;
-    const { free_space: freeSpace, resources = [], environments = [] } = agent;
-    const { elastic_plugin_id: elasticPluginId, build_details: buildDetails } = agent;
-    const building = buildDetails
-        ? { pipeline: buildDetails.pipeline_name, stage: buildDetails.stage_name, job: buildDetails.job_name }
-        : undefined;
-
-    return {
-        uuid,
-        hostname,
-        building,
-        freeSpace,
-        ipAddress,
-        resources,
-        agentState,
-        buildState,
-        configState,
-        operatingSystem,
-        elasticPluginId,
-        environments: environments.map((environment) => environment.name),
-    };
 }
 
 type SecureKeysByPlugin = Map<string, Set<string>>;
@@ -425,9 +398,9 @@ export class BoundGoCDClient {
         return _embedded;
     }
 
-    async listAgents(): Promise<AgentSummary[]> {
+    async listAgents(): Promise<GocdDocument[]> {
         const { _embedded } = await this.get<AgentsResponse>("/agents", "v7");
-        return _embedded.agents.map(summarizeAgent);
+        return _embedded.agents;
     }
 
     async getAgent(uuid: string): Promise<GocdDocument> {

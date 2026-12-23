@@ -64,7 +64,7 @@ See [Configuration](docs/configuration.md) for TLS certificates, all environment
 
 - `list_materials` - Every configured material with its fingerprint
 - `get_material_modifications` - Latest commits GoCD has seen for a material
-- `list_agents` / `get_agent` - Agent state, disk space, and current job
+- `list_agents` / `get_agent` - Full agent records, static and elastic: state, versions, disk space, resources, and current job
 - `get_agent_job_run_history` - Jobs an agent has run
 
 ### Server health

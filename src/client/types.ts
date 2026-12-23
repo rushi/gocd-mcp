@@ -258,38 +258,8 @@ export interface MaterialModificationsResponse {
 }
 
 // Agent Types (Accept v7, job run history v1)
-export interface AgentResponse {
-    uuid: string;
-    hostname: string;
-    ip_address: string;
-    operating_system: string;
-    agent_config_state: string;
-    agent_state: string;
-    build_state: string;
-    free_space: number | string;
-    resources?: string[];
-    environments?: Array<{ name: string }>;
-    elastic_plugin_id?: string;
-    build_details?: { pipeline_name: string; stage_name: string; job_name: string };
-}
-
 export interface AgentsResponse {
-    _embedded: { agents: AgentResponse[] };
-}
-
-export interface AgentSummary {
-    uuid: string;
-    hostname: string;
-    ipAddress: string;
-    operatingSystem: string;
-    configState: string;
-    agentState: string;
-    buildState: string;
-    freeSpace: number | string;
-    resources: string[];
-    environments: string[];
-    elasticPluginId?: string;
-    building?: { pipeline: string; stage: string; job: string };
+    _embedded: { agents: GocdDocument[] };
 }
 
 export const AGENT_JOB_SORT_COLUMNS = ["pipeline", "stage", "job", "result", "completed"] as const;
