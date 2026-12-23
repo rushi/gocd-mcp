@@ -326,15 +326,23 @@ export interface PluginInfoResponse {
 /** GoCD omits `value` when the property is blank or stored encrypted. */
 export interface PluginPropertyResponse {
     key: string;
-    value?: string;
+    value?: string | null;
 }
 
 export type PluginProperty = { key: string; value: string } | { key: string; isMasked: true };
 
 // Artifact Store Types (Accept v1)
-export interface ArtifactStoresResponse {
-    _embedded: { artifact_stores: GocdDocument[] };
+export interface ArtifactStoreResponse {
+    id: string;
+    plugin_id?: string;
+    properties?: PluginPropertyResponse[];
 }
+
+export interface ArtifactStoresResponse {
+    _embedded: { artifact_stores: ArtifactStoreResponse[] };
+}
+
+export type ArtifactStore = Omit<ArtifactStoreResponse, "properties"> & { properties: PluginProperty[] };
 
 // Artifact Types
 export interface ArtifactFile {

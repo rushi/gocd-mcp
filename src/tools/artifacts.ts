@@ -11,13 +11,13 @@ export const artifactTools: ToolDefinition[] = [
     {
         name: "list_artifact_stores",
         description:
-            "List external artifact stores (S3, Docker registry, and other artifact plugins) with their plugin id and settings. Use for 'where are external artifacts published' or 'which artifact plugins are configured'. Admin only. For a job's own artifacts use list_job_artifacts.",
+            "List external artifact stores (S3, Docker registry, and other artifact plugins) with their plugin id and settings. Use for 'where are external artifacts published' or 'which artifact plugins are configured'. Admin only. For a job's own artifacts use list_job_artifacts. Secret-looking property values are masked.",
         schema: noArgsSchema,
     },
     {
         name: "get_artifact_store",
         description:
-            "Get one external artifact store's plugin id and settings. Use after list_artifact_stores. Admin only. Encrypted property values are redacted.",
+            "Get one external artifact store's plugin id and settings. Use after list_artifact_stores. Admin only. Secret-looking property values are masked.",
         schema: getArtifactStoreSchema,
     },
     {

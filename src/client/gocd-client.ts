@@ -1,11 +1,12 @@
 import got, { Got, HTTPError } from "got";
 import pino from "pino";
-import { isNil, isString } from "es-toolkit";
+import { compact, isNil, isString, uniq } from "es-toolkit";
 import { castArray, isEmpty } from "es-toolkit/compat";
 import qs from "qs";
 import { XMLParser } from "fast-xml-parser";
 import { GocdConfig } from "@/config.js";
 import { GocdApiError } from "@/utils/responses.js";
+import { getSecureKeys, maskProperties } from "./plugin-properties.js";
 import { htmlToText, redactUrlCredentials, sanitizeGocdJson } from "./sanitize.js";
 import { debug } from "@/utils/debug.js";
 import {
@@ -42,7 +43,10 @@ import {
     AgentSummary,
     AgentJobRunHistory,
     AgentJobRunHistoryOptions,
+    ArtifactStore,
+    ArtifactStoreResponse,
     ArtifactStoresResponse,
+    PluginInfoResponse,
     ServerHealthMessage,
 } from "./types.js";
 
@@ -97,6 +101,13 @@ function summarizeAgent(agent: AgentResponse): AgentSummary {
         elasticPluginId,
         environments: environments.map((environment) => environment.name),
     };
+}
+
+type SecureKeysByPlugin = Map<string, Set<string>>;
+
+function maskArtifactStore(store: ArtifactStoreResponse, secureKeys: SecureKeysByPlugin): ArtifactStore {
+    const { plugin_id: pluginId = "", properties } = store;
+    return { ...store, properties: maskProperties(properties, secureKeys.get(pluginId)) };
 }
 
 const logger = pino(
@@ -433,14 +444,46 @@ export class BoundGoCDClient {
         return { jobs, pagination };
     }
 
-    async listArtifactStores(): Promise<GocdDocument[]> {
-        const { _embedded } = await this.get<ArtifactStoresResponse>("/admin/artifact_stores", "v1");
-        return _embedded.artifact_stores;
+    /** Awaits a request whose failure must not fail the tool call. A caller's abort still rejects. */
+    private async settleOptional<T>(request: Promise<T>): Promise<{ data?: T; error?: string }> {
+        try {
+            return { data: await request };
+        } catch (error) {
+            if (this.signal?.aborted) {
+                throw error;
+            }
+
+            return { error: error instanceof Error ? error.message : String(error) };
+        }
     }
 
-    async getArtifactStore(storeId: string): Promise<GocdDocument> {
+    /** Plugins whose metadata is missing or cannot be read are absent from the map, so callers mask all properties. */
+    private async getSecureKeysByPlugin(pluginIds: string[]): Promise<SecureKeysByPlugin> {
+        const entries = await Promise.all(
+            uniq(pluginIds).map(async (pluginId): Promise<Array<[string, Set<string>]>> => {
+                const url = `/admin/plugin_info/${encodeURIComponent(pluginId)}`;
+                const { data } = await this.settleOptional(this.get<PluginInfoResponse>(url, "v7"));
+                return data && !isEmpty(data.extensions) ? [[pluginId, getSecureKeys(data)]] : [];
+            }),
+        );
+
+        return new Map(entries.flat());
+    }
+
+    async listArtifactStores(): Promise<ArtifactStore[]> {
+        const { _embedded } = await this.get<ArtifactStoresResponse>("/admin/artifact_stores", "v1");
+        const { artifact_stores: stores } = _embedded;
+        const secureKeys = await this.getSecureKeysByPlugin(compact(stores.map((store) => store.plugin_id)));
+
+        return stores.map((store) => maskArtifactStore(store, secureKeys));
+    }
+
+    async getArtifactStore(storeId: string): Promise<ArtifactStore> {
         const url = `/admin/artifact_stores/${encodeURIComponent(storeId)}`;
-        return this.get<GocdDocument>(url, "v1");
+        const store = await this.get<ArtifactStoreResponse>(url, "v1");
+        const secureKeys = await this.getSecureKeysByPlugin(compact([store.plugin_id]));
+
+        return maskArtifactStore(store, secureKeys);
     }
 
     async getArtifactConfig(): Promise<GocdDocument> {

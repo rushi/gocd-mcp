@@ -1,4 +1,4 @@
-import { isPlainObject } from "es-toolkit";
+import { isNil, isPlainObject } from "es-toolkit";
 import { PluginInfoResponse, PluginProperty, PluginPropertyResponse } from "./types.js";
 
 /** Names that hold credentials, or free text (environment, userdata, log options, command) that can contain them. */
@@ -39,7 +39,7 @@ export function maskProperties(
             return [{ key, isMasked: true }];
         }
 
-        if (value === undefined) {
+        if (isNil(value)) {
             return [];
         }
 
