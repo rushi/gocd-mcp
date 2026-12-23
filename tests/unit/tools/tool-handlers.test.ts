@@ -30,10 +30,10 @@ describe("Tool handlers", () => {
             listAgents: vi.fn().mockResolvedValue([]),
             getAgent: vi.fn().mockResolvedValue({ uuid: "u1" }),
             getAgentJobRunHistory: vi.fn().mockResolvedValue({ jobs: [] }),
-            listElasticAgentProfiles: vi.fn().mockResolvedValue([]),
-            getElasticAgentProfile: vi.fn().mockResolvedValue({ id: "js" }),
-            listClusterProfiles: vi.fn().mockResolvedValue([]),
-            getClusterProfile: vi.fn().mockResolvedValue({ id: "CI" }),
+            listElasticAgentProfiles: vi.fn().mockResolvedValue([{ id: "js" }]),
+            getElasticAgentProfile: vi.fn().mockResolvedValue({ id: "js", usagesError: "e" }),
+            listClusterProfiles: vi.fn().mockResolvedValue([{ id: "CI" }]),
+            getClusterProfile: vi.fn().mockResolvedValue({ id: "CI", profilesError: "e" }),
             listArtifactStores: vi.fn().mockResolvedValue([]),
             getArtifactStore: vi.fn().mockResolvedValue({ id: "s3" }),
             getArtifactConfig: vi.fn().mockResolvedValue({ artifacts_dir: "artifacts" }),
@@ -215,19 +215,26 @@ describe("Tool handlers", () => {
 
     describe("elastic agent tools", () => {
         it.each([
-            ["list_elastic_agent_profiles", {}, "listElasticAgentProfiles", []],
-            ["get_elastic_agent_profile", { profileId: "js" }, "getElasticAgentProfile", ["js"]],
-            ["list_cluster_profiles", {}, "listClusterProfiles", []],
-            ["get_cluster_profile", { clusterId: "CI" }, "getClusterProfile", ["CI"]],
-        ] as const)("%s calls the client", async (name, args, method, expected) => {
+            ["list_elastic_agent_profiles", {}, "listElasticAgentProfiles", [], [{ id: "js" }]],
+            [
+                "get_elastic_agent_profile",
+                { profileId: "js" },
+                "getElasticAgentProfile",
+                ["js"],
+                { id: "js", usagesError: "e" },
+            ],
+            ["list_cluster_profiles", {}, "listClusterProfiles", [], [{ id: "CI" }]],
+            ["get_cluster_profile", { clusterId: "CI" }, "getClusterProfile", ["CI"], { id: "CI", profilesError: "e" }],
+        ] as const)("%s returns what the client fetched", async (name, args, method, clientArgs, expected) => {
             const result = await handleElasticAgentTool(client, name, args);
 
             expect(result.isError).toBeUndefined();
-            expect(client[method]).toHaveBeenCalledWith(...expected);
+            expect(client[method]).toHaveBeenCalledWith(...clientArgs);
+            expect(JSON.parse(result.content[0].text)).toEqual(expected);
         });
 
-        it.each(elasticAgentTools)("$name explains why every value can be masked", ({ description }) => {
-            expect(description).toContain("If every value is masked, the plugin metadata or cluster could not be read");
+        it.each(elasticAgentTools)("$name says a masked value is not always a secret", ({ description }) => {
+            expect(description).toContain("so a masked value is not always a secret");
         });
 
         it("maps a forbidden cluster to FORBIDDEN", async () => {

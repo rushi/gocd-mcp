@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { setTimeout } from "node:timers/promises";
 import nock from "nock";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
@@ -14,12 +14,23 @@ const USAGES_PATH = "/go/api/internal/elastic/profiles/js/usages";
 const IMAGE = { key: "Image", value: "img" };
 const MASKED_IMAGE = { key: "Image", isMasked: true };
 const REGION = { key: "Region", value: "r" };
+const MASKED_REGION = { key: "Region", isMasked: true };
+const PLAIN_PIN = { key: "Pin", value: "fake" };
 const MASKED_PIN = { key: "Pin", isMasked: true };
 
-const CLUSTER = { ...LINKS, id: "CI", plugin_id: "p", properties: [REGION, { key: "Pin", value: "fake" }] };
-const PROFILE = { ...LINKS, id: "js", cluster_profile_id: "CI", properties: [IMAGE] };
-const PIN_CONFIGURATION = { key: "Pin", metadata: { secure: true } };
-const PLUGIN = { id: "p", extensions: [{ cluster_profile_settings: { configurations: [PIN_CONFIGURATION] } }] };
+const CLUSTER = { ...LINKS, id: "CI", plugin_id: "p", properties: [REGION, PLAIN_PIN] };
+const PROFILE = { ...LINKS, id: "js", cluster_profile_id: "CI", properties: [IMAGE, PLAIN_PIN] };
+
+const configure = (key: string, secure: boolean) => ({ key, metadata: { secure } });
+const PLUGIN = {
+    id: "p",
+    extensions: [
+        {
+            cluster_profile_settings: { configurations: [configure("Region", false), configure("Pin", true)] },
+            elastic_agent_profile_settings: { configurations: [configure("Image", false), configure("Pin", true)] },
+        },
+    ],
+};
 
 const mockGet = (path: string, version: string) => {
     return nock(BASE).get(path).matchHeader("Accept", `application/vnd.go.cd.${version}+json`);
@@ -48,6 +59,43 @@ describe("GoCDClient elastic agent endpoints", () => {
     beforeEach(() => {
         client = new GoCDClient({ serverUrl: BASE, rejectUnauthorized: true });
         bound = client.withToken(TOKEN);
+    });
+
+    describe.each([403, 404, 406])("when the cluster is readable but plugin info returns %i", (status) => {
+        beforeEach(() => {
+            mockGet("/go/api/admin/plugin_info/p", "v7").reply(status, {});
+        });
+
+        it("masks every property in both lists", async () => {
+            mockGet("/go/api/admin/plugin_info/p", "v7").reply(status, {});
+            mockClusters([CLUSTER]).persist();
+            mockProfiles([PROFILE]);
+
+            const [profile] = await bound.listElasticAgentProfiles();
+            const [cluster] = await bound.listClusterProfiles();
+
+            expect(profile.properties).toEqual([MASKED_IMAGE, MASKED_PIN]);
+            expect(cluster.properties).toEqual([MASKED_REGION, MASKED_PIN]);
+        });
+
+        it("masks every property of one profile", async () => {
+            mockProfile();
+            mockCluster();
+            mockUsages().reply(200, []);
+
+            const { properties } = await bound.getElasticAgentProfile("js");
+
+            expect(properties).toEqual([MASKED_IMAGE, MASKED_PIN]);
+        });
+
+        it("masks every property of one cluster", async () => {
+            mockCluster();
+            mockProfiles([PROFILE]);
+
+            const { properties } = await bound.getClusterProfile("CI");
+
+            expect(properties).toEqual([MASKED_REGION, MASKED_PIN]);
+        });
     });
 
     describe("listClusterProfiles()", () => {
@@ -82,7 +130,7 @@ describe("GoCDClient elastic agent endpoints", () => {
 
             const profiles = await bound.listElasticAgentProfiles();
 
-            expect(profiles).toEqual([{ id: "js", clusterProfileId: "CI", properties: [IMAGE] }]);
+            expect(profiles).toEqual([{ id: "js", clusterProfileId: "CI", properties: [IMAGE, MASKED_PIN] }]);
         });
 
         it("masks only the profile whose cluster is not visible", async () => {
@@ -92,7 +140,28 @@ describe("GoCDClient elastic agent endpoints", () => {
 
             const profiles = await bound.listElasticAgentProfiles();
 
-            expect(profiles.map(({ properties }) => properties)).toEqual([[IMAGE], [MASKED_IMAGE]]);
+            expect(profiles.map(({ properties }) => properties)).toEqual([
+                [IMAGE, MASKED_PIN],
+                [MASKED_IMAGE, MASKED_PIN],
+            ]);
+        });
+
+        it("masks each profile by its own cluster's plugin", async () => {
+            const configurations = [configure("Image", true), configure("Pin", false)];
+            mockProfiles([PROFILE, { ...PROFILE, id: "x", cluster_profile_id: "other" }]);
+            mockClusters([CLUSTER, { ...CLUSTER, id: "other", plugin_id: "q" }]);
+            mockPlugin();
+            mockGet("/go/api/admin/plugin_info/q", "v7").reply(200, {
+                id: "q",
+                extensions: [{ s: { configurations } }],
+            });
+
+            const profiles = await bound.listElasticAgentProfiles();
+
+            expect(profiles.map(({ properties }) => properties)).toEqual([
+                [IMAGE, MASKED_PIN],
+                [MASKED_IMAGE, PLAIN_PIN],
+            ]);
         });
 
         it("masks all profiles when the cluster list fails", async () => {
@@ -101,7 +170,7 @@ describe("GoCDClient elastic agent endpoints", () => {
 
             const [profile] = await bound.listElasticAgentProfiles();
 
-            expect(profile.properties).toEqual([MASKED_IMAGE]);
+            expect(profile.properties).toEqual([MASKED_IMAGE, MASKED_PIN]);
         });
 
         it("returns an empty list when GoCD sends no _embedded", async () => {
@@ -133,7 +202,8 @@ describe("GoCDClient elastic agent endpoints", () => {
 
             const profile = await bound.getElasticAgentProfile("js");
 
-            expect(profile).toEqual({ id: "js", clusterProfileId: "CI", properties: [IMAGE], usages, totalJobCount });
+            const properties = [IMAGE, MASKED_PIN];
+            expect(profile).toEqual({ id: "js", clusterProfileId: "CI", properties, usages, totalJobCount });
         });
 
         it("carries the template name", async () => {
@@ -147,6 +217,20 @@ describe("GoCDClient elastic agent endpoints", () => {
             expect(usages).toEqual([{ pipeline: "a", template: "t", jobCount: 1 }]);
         });
 
+        it("gives usages, cluster, and plugin info a 10 second budget each, and the profile none", async () => {
+            const createTimeout = vi.spyOn(AbortSignal, "timeout");
+            mockProfile();
+            mockCluster();
+            mockPlugin();
+            mockUsages().reply(200, []);
+
+            await bound.getElasticAgentProfile("js");
+            const timeoutCalls = [...createTimeout.mock.calls];
+            createTimeout.mockRestore();
+
+            expect(timeoutCalls).toEqual([[10_000], [10_000], [10_000]]);
+        });
+
         it("keeps the profile when usages fail", async () => {
             mockProfile();
             mockCluster();
@@ -155,7 +239,7 @@ describe("GoCDClient elastic agent endpoints", () => {
 
             const profile = await bound.getElasticAgentProfile("js");
 
-            expect(profile.properties).toEqual([IMAGE]);
+            expect(profile.properties).toEqual([IMAGE, MASKED_PIN]);
             expect(profile.usagesError).toContain("403");
             expect(profile.usages).toBeUndefined();
             expect(profile.totalJobCount).toBeUndefined();
@@ -168,7 +252,7 @@ describe("GoCDClient elastic agent endpoints", () => {
 
             const { properties } = await bound.getElasticAgentProfile("js");
 
-            expect(properties).toEqual([MASKED_IMAGE]);
+            expect(properties).toEqual([MASKED_IMAGE, MASKED_PIN]);
         });
 
         it("encodes the profile id as one path segment", async () => {
