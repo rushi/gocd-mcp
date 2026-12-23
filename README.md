@@ -67,6 +67,14 @@ See [Configuration](docs/configuration.md) for TLS certificates, all environment
 - `list_agents` / `get_agent` - Full agent records, static and elastic: state, versions, disk space, resources, and current job
 - `get_agent_job_run_history` - Jobs an agent has run
 
+### Elastic agents
+
+Secret-looking setting values are masked. On GoCD older than 20.8.0 every setting value is masked.
+
+- `list_elastic_agent_profiles` - Elastic agent profiles with image, CPU, memory, and other settings
+- `get_elastic_agent_profile` - One profile, with the pipelines whose jobs use it
+- `list_cluster_profiles` / `get_cluster_profile` - Cluster settings such as instance type, limits, and idle timeouts
+
 ### Server health
 
 - `get_server_health_messages` - Server-wide errors and warnings, the same list the UI's "Error and warning messages" modal shows (failed material checks, hung jobs)
