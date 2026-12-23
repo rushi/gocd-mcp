@@ -1,9 +1,9 @@
 import { isNil, isPlainObject } from "es-toolkit";
 import { PluginInfoResponse, PluginProperty, PluginPropertyResponse } from "./types.js";
 
-/** Names that hold credentials, or free text (environment, userdata, log options, command) that can contain them. */
+/** Names that hold credentials, or free text (environment, userdata, log options, command, pod YAML) that can contain them. */
 const SENSITIVE_KEY =
-    /secret|token|password|passphrase|credential|access[-_]?key|api[-_]?key|private[-_]?key|environment|user[-_]?data|log[-_]?options|command/i;
+    /secret|token|password|passwd|passphrase|credential|(access|api|private|ssh)[-_]?key|environment|user[-_]?data|log[-_]?options|command|^pod[-_]?configuration/i;
 
 interface PluginConfiguration {
     key: string;

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import nock from "nock";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 
@@ -256,7 +256,8 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
         it("masks secure store properties and reads plugin info once for stores sharing a plugin", async () => {
             const stores = [STORE, { ...STORE, id: "s4" }];
             mockGet("/go/api/admin/artifact_stores", "v1").reply(200, { _embedded: { artifact_stores: stores } });
-            mockGet("/go/api/admin/plugin_info/p", "v7").once().reply(200, PLUGIN);
+            const sendPlugin = vi.fn(() => [200, PLUGIN] as const);
+            mockGet("/go/api/admin/plugin_info/p", "v7").times(2).reply(sendPlugin);
 
             const properties = [
                 { key: "Bucket", value: "b" },
@@ -266,6 +267,7 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 { id: "s3", plugin_id: "p", properties },
                 { id: "s4", plugin_id: "p", properties },
             ]);
+            expect(sendPlugin).toHaveBeenCalledTimes(1);
         });
 
         it.each([403, 404, 406])("masks every store property when plugin info returns %i", async (status) => {
@@ -294,6 +296,15 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
                 ]);
             },
         );
+
+        it("encodes the plugin id as one path segment", async () => {
+            mockGet("/go/api/admin/artifact_stores/s3", "v1").reply(200, { ...STORE, plugin_id: "a b/c" });
+            mockGet("/go/api/admin/plugin_info/a%20b%2Fc", "v7").reply(200, PLUGIN);
+
+            const store = await bound.getArtifactStore("s3");
+
+            expect(store.properties[0]).toEqual({ key: "Bucket", value: "b" });
+        });
 
         it("rejects when the caller aborts while plugin info loads", async () => {
             const controller = new AbortController();

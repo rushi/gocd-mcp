@@ -6,7 +6,7 @@ import { handleStageTool } from "@/tools/stages.js";
 import { handlePipelineTool } from "@/tools/pipelines.js";
 import { handleMaterialTool } from "@/tools/materials.js";
 import { handleAgentTool } from "@/tools/agents.js";
-import { handleElasticAgentTool } from "@/tools/elastic-agents.js";
+import { elasticAgentTools, handleElasticAgentTool } from "@/tools/elastic-agents.js";
 import { handleArtifactTool } from "@/tools/artifacts.js";
 import { allTools, handleToolCall } from "@/tools/index.js";
 
@@ -224,6 +224,10 @@ describe("Tool handlers", () => {
 
             expect(result.isError).toBeUndefined();
             expect(client[method]).toHaveBeenCalledWith(...expected);
+        });
+
+        it.each(elasticAgentTools)("$name explains why every value can be masked", ({ description }) => {
+            expect(description).toContain("If every value is masked, the plugin metadata or cluster could not be read");
         });
 
         it("maps a forbidden cluster to FORBIDDEN", async () => {

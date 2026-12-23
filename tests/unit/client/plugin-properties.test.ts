@@ -23,6 +23,9 @@ describe("maskProperties()", () => {
         "LinuxUserdataScript",
         "LogOptions",
         "Command",
+        "PodConfiguration",
+        "db_passwd",
+        "sshKey",
     ])("masks %s by name", (key) => {
         expect(maskProperties([{ key, value: "fake" }], NO_SECURE_KEYS)).toEqual([masked(key)]);
     });

@@ -93,8 +93,10 @@ GoCD can return a key the plugin marks secure as plain `value` instead of `encry
 
 ```
 plugin_info metadata.secure is true for the key
-key matches secret | token | password | passphrase | credential | access key | api key | private key
-key matches environment | userdata | log options | command      // free text that can hold secrets
+key matches secret | token | password | passwd | passphrase | credential
+            | access key | api key | private key | ssh key
+key matches environment | userdata | log options | command
+            | pod configuration                  // free text that can hold secrets
 plugin_info could not be read                                   // mask every key
 ```
 

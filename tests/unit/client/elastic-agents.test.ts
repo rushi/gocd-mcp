@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { setTimeout } from "node:timers/promises";
 import nock from "nock";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 
@@ -188,14 +189,28 @@ describe("GoCDClient elastic agent endpoints", () => {
             await expect(bound.getElasticAgentProfile("js")).rejects.toMatchObject({ statusCode: 404 });
         });
 
-        it("rejects when the caller aborts while usages load", async () => {
+        it("rejects when the caller aborts while usages load, after the profile arrived", async () => {
             const controller = new AbortController();
             mockProfile();
             mockCluster();
             mockPlugin();
-            mockUsages().reply(() => {
+            mockUsages().reply(async () => {
+                await setTimeout(50);
                 controller.abort();
                 return [200, []];
+            });
+
+            await expect(client.withToken(TOKEN, controller.signal).getElasticAgentProfile("js")).rejects.toThrow();
+        });
+
+        it("rejects when the caller aborts while the cluster loads", async () => {
+            const controller = new AbortController();
+            mockProfile();
+            mockPlugin();
+            mockUsages().reply(200, []);
+            mockGet(`${CLUSTERS_PATH}/CI`, "v1").reply(() => {
+                controller.abort();
+                return [200, CLUSTER];
             });
 
             await expect(client.withToken(TOKEN, controller.signal).getElasticAgentProfile("js")).rejects.toThrow();
@@ -224,6 +239,14 @@ describe("GoCDClient elastic agent endpoints", () => {
             expect(cluster.properties).toEqual([REGION, MASKED_PIN]);
             expect(cluster.profilesError).toContain("403");
             expect(cluster.elasticAgentProfileIds).toBeUndefined();
+        });
+
+        it("encodes the cluster id as one path segment", async () => {
+            mockGet(`${CLUSTERS_PATH}/a%20b%2Fc`, "v1").reply(200, { ...CLUSTER, id: "a b/c" });
+            mockProfiles([]);
+            mockPlugin();
+
+            expect(await bound.getClusterProfile("a b/c")).toMatchObject({ id: "a b/c" });
         });
 
         it("rejects when the cluster is missing", async () => {
