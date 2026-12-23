@@ -30,7 +30,17 @@ Call `get_job_history` for the same job:
 - It failed on this run, passed on earlier runs with the same code, and fails intermittently: evidence of flakiness.
 - It has failed on every observed execution since a given execution: consistently failing since then; distinguish missing or truncated history from a known boundary.
 
-## 4. Tie it to a change
+## 4. Check the agent
+
+Do this when the evidence points at the machine rather than the code: disk full, out of memory, a missing tool, lost contact, or no console output.
+
+1. Take the agent UUID from `get_job_instance` and call `get_agent` for its state, free disk space, and resources. Elastic agents are short-lived, so a missing agent is normal and not evidence of a fault.
+2. For a static agent, call `get_agent_job_run_history`. Unrelated jobs failing on the same agent point at the machine.
+3. For an elastic agent, or a job that never got an agent, find its elastic agent profile. `get_pipeline_config` (admin only) shows the profile id on the job, unless the pipeline uses a template. In that case, find the profiles whose usages in `get_elastic_agent_profile` include the pipeline; more than one can match, so report them as candidates. The profile shows the image, CPU, and memory it asks for, and `get_cluster_profile` shows instance type and limits. These show configuration, not what is running. A masked value is not always a secret: it can mean the settings metadata could not be read.
+
+If a call is forbidden or the data is gone, say so and classify from the evidence you have.
+
+## 5. Tie it to a change
 
 For a consistently failing job, use `get_job_history` to identify the last passing execution and first failing execution of that same job, including pipeline and stage counters. Compare their pipeline counters with `compare_pipeline_instances` only when both boundaries are known and the pipeline counters differ. The comparison lists candidate changes, not proof of cause; correlate them with failure evidence before attributing causation. If the boundary is unknown or both executions are reruns within the same pipeline counter, report that limitation and the available evidence instead of claiming a change boundary.
 

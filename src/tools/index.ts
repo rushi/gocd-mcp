@@ -10,6 +10,7 @@ import { stageTools, handleStageTool } from "./stages.js";
 import { jobTools, handleJobTool } from "./jobs.js";
 import { materialTools, handleMaterialTool } from "./materials.js";
 import { agentTools, handleAgentTool } from "./agents.js";
+import { elasticAgentTools, handleElasticAgentTool } from "./elastic-agents.js";
 import { artifactTools, handleArtifactTool } from "./artifacts.js";
 import { serverTools, handleServerTool } from "./server.js";
 
@@ -25,6 +26,7 @@ const toolAreas: ToolArea[] = [
     { area: "job", tools: jobTools, handle: handleJobTool },
     { area: "material", tools: materialTools, handle: handleMaterialTool },
     { area: "agent", tools: agentTools, handle: handleAgentTool },
+    { area: "elastic agent", tools: elasticAgentTools, handle: handleElasticAgentTool },
     { area: "artifact", tools: artifactTools, handle: handleArtifactTool },
     { area: "server", tools: serverTools, handle: handleServerTool },
 ];

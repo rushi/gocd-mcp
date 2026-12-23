@@ -6,6 +6,7 @@ import { handleStageTool } from "@/tools/stages.js";
 import { handlePipelineTool } from "@/tools/pipelines.js";
 import { handleMaterialTool } from "@/tools/materials.js";
 import { handleAgentTool } from "@/tools/agents.js";
+import { elasticAgentTools, handleElasticAgentTool } from "@/tools/elastic-agents.js";
 import { handleArtifactTool } from "@/tools/artifacts.js";
 import { allTools, handleToolCall } from "@/tools/index.js";
 
@@ -29,6 +30,10 @@ describe("Tool handlers", () => {
             listAgents: vi.fn().mockResolvedValue([]),
             getAgent: vi.fn().mockResolvedValue({ uuid: "u1" }),
             getAgentJobRunHistory: vi.fn().mockResolvedValue({ jobs: [] }),
+            listElasticAgentProfiles: vi.fn().mockResolvedValue([{ id: "js" }]),
+            getElasticAgentProfile: vi.fn().mockResolvedValue({ id: "js", usagesError: "e" }),
+            listClusterProfiles: vi.fn().mockResolvedValue([{ id: "CI" }]),
+            getClusterProfile: vi.fn().mockResolvedValue({ id: "CI", profilesError: "e" }),
             listArtifactStores: vi.fn().mockResolvedValue([]),
             getArtifactStore: vi.fn().mockResolvedValue({ id: "s3" }),
             getArtifactConfig: vi.fn().mockResolvedValue({ artifacts_dir: "artifacts" }),
@@ -208,6 +213,39 @@ describe("Tool handlers", () => {
         });
     });
 
+    describe("elastic agent tools", () => {
+        it.each([
+            ["list_elastic_agent_profiles", {}, "listElasticAgentProfiles", [], [{ id: "js" }]],
+            [
+                "get_elastic_agent_profile",
+                { profileId: "js" },
+                "getElasticAgentProfile",
+                ["js"],
+                { id: "js", usagesError: "e" },
+            ],
+            ["list_cluster_profiles", {}, "listClusterProfiles", [], [{ id: "CI" }]],
+            ["get_cluster_profile", { clusterId: "CI" }, "getClusterProfile", ["CI"], { id: "CI", profilesError: "e" }],
+        ] as const)("%s returns what the client fetched", async (name, args, method, clientArgs, expected) => {
+            const result = await handleElasticAgentTool(client, name, args);
+
+            expect(result.isError).toBeUndefined();
+            expect(client[method]).toHaveBeenCalledWith(...clientArgs);
+            expect(JSON.parse(result.content[0].text)).toEqual(expected);
+        });
+
+        it.each(elasticAgentTools)("$name says a masked value is not always a secret", ({ description }) => {
+            expect(description).toContain("so a masked value is not always a secret");
+        });
+
+        it("maps a forbidden cluster to FORBIDDEN", async () => {
+            vi.mocked(client.getClusterProfile).mockRejectedValue(new GocdApiError(403, "Forbidden", "x"));
+
+            const result = await handleElasticAgentTool(client, "get_cluster_profile", { clusterId: "CI" });
+
+            expect(result.content[0].text).toContain("FORBIDDEN");
+        });
+    });
+
     describe("artifact tools", () => {
         it("lists stores, gets one store, and gets config", async () => {
             await handleArtifactTool(client, "list_artifact_stores", {});
@@ -309,6 +347,10 @@ describe("Tool handlers", () => {
             expect(names).toEqual(
                 expect.arrayContaining([
                     "list_agents",
+                    "list_elastic_agent_profiles",
+                    "get_elastic_agent_profile",
+                    "list_cluster_profiles",
+                    "get_cluster_profile",
                     "list_materials",
                     "get_artifact_config",
                     "get_server_health_messages",

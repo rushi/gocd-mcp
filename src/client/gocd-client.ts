@@ -1,11 +1,12 @@
 import got, { Got, HTTPError } from "got";
 import pino from "pino";
-import { isNil, isString } from "es-toolkit";
+import { compact, groupBy, isNil, isString, uniq } from "es-toolkit";
 import { castArray, isEmpty } from "es-toolkit/compat";
 import qs from "qs";
 import { XMLParser } from "fast-xml-parser";
 import { GocdConfig } from "@/config.js";
 import { GocdApiError } from "@/utils/responses.js";
+import { getPublicKeys, maskProperties } from "./plugin-properties.js";
 import { htmlToText, redactUrlCredentials, sanitizeGocdJson } from "./sanitize.js";
 import { debug } from "@/utils/debug.js";
 import {
@@ -37,12 +38,23 @@ import {
     MaterialsResponse,
     MaterialModifications,
     MaterialModificationsResponse,
-    AgentResponse,
     AgentsResponse,
-    AgentSummary,
     AgentJobRunHistory,
     AgentJobRunHistoryOptions,
+    ArtifactStore,
+    ArtifactStoreResponse,
     ArtifactStoresResponse,
+    PluginInfoResponse,
+    ClusterProfile,
+    ClusterProfileDetails,
+    ClusterProfileResponse,
+    ClusterProfilesResponse,
+    ElasticAgentProfile,
+    ElasticAgentProfileDetails,
+    ElasticProfileResponse,
+    ElasticProfilesResponse,
+    ElasticProfileUsage,
+    ElasticProfileUsageResponse,
     ServerHealthMessage,
 } from "./types.js";
 
@@ -74,29 +86,47 @@ function summarizeMaterial({ type, fingerprint, attributes }: MaterialConfig): M
     return { type, fingerprint, name: name ?? undefined, url, branch, pipeline, stage };
 }
 
-function summarizeAgent(agent: AgentResponse): AgentSummary {
-    const { uuid, hostname, ip_address: ipAddress, operating_system: operatingSystem } = agent;
-    const { agent_config_state: configState, agent_state: agentState, build_state: buildState } = agent;
-    const { free_space: freeSpace, resources = [], environments = [] } = agent;
-    const { elastic_plugin_id: elasticPluginId, build_details: buildDetails } = agent;
-    const building = buildDetails
-        ? { pipeline: buildDetails.pipeline_name, stage: buildDetails.stage_name, job: buildDetails.job_name }
-        : undefined;
+interface GetOptions {
+    keepRootLinks?: boolean;
+    timeoutMs?: number;
+}
 
-    return {
-        uuid,
-        hostname,
-        building,
-        freeSpace,
-        ipAddress,
-        resources,
-        agentState,
-        buildState,
-        configState,
-        operatingSystem,
-        elasticPluginId,
-        environments: environments.map((environment) => environment.name),
-    };
+/**
+ * Budget for a lookup the tool can answer without, retries included. Two in a row still leave most of the 55 second
+ * tool deadline in `src/server.ts` for the main request.
+ */
+const OPTIONAL_LOOKUP: GetOptions = { timeoutMs: 10_000 };
+
+type PublicKeysByPlugin = Map<string, Set<string>>;
+
+function maskArtifactStore(store: ArtifactStoreResponse, publicKeys: PublicKeysByPlugin): ArtifactStore {
+    const { plugin_id: pluginId = "", properties } = store;
+    return { ...store, properties: maskProperties(properties, publicKeys.get(pluginId)) };
+}
+
+function maskClusterProfile(cluster: ClusterProfileResponse, publicKeys: PublicKeysByPlugin): ClusterProfile {
+    const { id, plugin_id: pluginId, properties } = cluster;
+    return { id, pluginId, properties: maskProperties(properties, publicKeys.get(pluginId)) };
+}
+
+/** An elastic profile names only its cluster, so without that cluster its plugin is unknown and all values are masked. */
+function maskElasticProfile(
+    profile: ElasticProfileResponse,
+    publicKeys: PublicKeysByPlugin,
+    cluster?: ClusterProfileResponse,
+): ElasticAgentProfile {
+    const { id, cluster_profile_id: clusterProfileId, properties } = profile;
+    const profilePublicKeys = cluster && publicKeys.get(cluster.plugin_id);
+
+    return { id, clusterProfileId, properties: maskProperties(properties, profilePublicKeys) };
+}
+
+function countJobsByPipeline(usages: ElasticProfileUsageResponse[]): ElasticProfileUsage[] {
+    const usagesByPipeline = groupBy(usages, (usage) => usage.pipeline_name);
+
+    return Object.entries(usagesByPipeline).map(([pipeline, jobs]) => {
+        return { pipeline, template: jobs[0].template_name, jobCount: jobs.length };
+    });
 }
 
 const logger = pino(
@@ -166,10 +196,12 @@ export class BoundGoCDClient {
         method: "GET" | "POST",
         path: string,
         apiVersion: string,
-        options: { body?: object; keepRootLinks?: boolean } = {},
+        options: GetOptions & { body?: object } = {},
     ): Promise<T> {
-        const { body, keepRootLinks } = options;
-        const { token, signal } = this;
+        const { body, timeoutMs, keepRootLinks } = options;
+        const { token } = this;
+        const signals = compact([this.signal, timeoutMs && AbortSignal.timeout(timeoutMs)]);
+        const signal = signals.length > 0 ? AbortSignal.any(signals) : undefined;
         const normalizedPath = path.startsWith("/") ? path.substring(1) : path;
 
         const headers: Record<string, string> = {
@@ -224,7 +256,7 @@ export class BoundGoCDClient {
         }
     }
 
-    private async get<T>(path: string, apiVersion: string, options: { keepRootLinks?: boolean } = {}): Promise<T> {
+    private async get<T>(path: string, apiVersion: string, options: GetOptions = {}): Promise<T> {
         return this.request<T>("GET", path, apiVersion, options);
     }
 
@@ -414,9 +446,9 @@ export class BoundGoCDClient {
         return _embedded;
     }
 
-    async listAgents(): Promise<AgentSummary[]> {
+    async listAgents(): Promise<GocdDocument[]> {
         const { _embedded } = await this.get<AgentsResponse>("/agents", "v7");
-        return _embedded.agents.map(summarizeAgent);
+        return _embedded.agents;
     }
 
     async getAgent(uuid: string): Promise<GocdDocument> {
@@ -433,14 +465,121 @@ export class BoundGoCDClient {
         return { jobs, pagination };
     }
 
-    async listArtifactStores(): Promise<GocdDocument[]> {
-        const { _embedded } = await this.get<ArtifactStoresResponse>("/admin/artifact_stores", "v1");
-        return _embedded.artifact_stores;
+    /** Awaits a request whose failure must not fail the tool call. A caller's abort still rejects. */
+    private async settleOptional<T>(request: Promise<T>): Promise<{ data?: T; error?: string }> {
+        try {
+            return { data: await request };
+        } catch (error) {
+            if (this.signal?.aborted) {
+                throw error;
+            }
+
+            return { error: error instanceof Error ? error.message : String(error) };
+        }
     }
 
-    async getArtifactStore(storeId: string): Promise<GocdDocument> {
+    private async fetchPublicKeys(pluginId: string): Promise<Set<string>> {
+        const url = `/admin/plugin_info/${encodeURIComponent(pluginId)}`;
+        const plugin = await this.get<PluginInfoResponse>(url, "v7", OPTIONAL_LOOKUP);
+
+        return getPublicKeys(plugin);
+    }
+
+    /** Plugins whose metadata cannot be fetched or parsed are absent from the map, so callers mask all properties. */
+    private async getPublicKeysByPlugin(pluginIds: string[]): Promise<PublicKeysByPlugin> {
+        const entries = await Promise.all(
+            uniq(pluginIds).map(async (pluginId): Promise<Array<[string, Set<string>]>> => {
+                const { data: publicKeys } = await this.settleOptional(this.fetchPublicKeys(pluginId));
+                return publicKeys ? [[pluginId, publicKeys]] : [];
+            }),
+        );
+
+        return new Map(entries.flat());
+    }
+
+    async listArtifactStores(): Promise<ArtifactStore[]> {
+        const { _embedded } = await this.get<ArtifactStoresResponse>("/admin/artifact_stores", "v1");
+        const { artifact_stores: stores } = _embedded;
+        const publicKeys = await this.getPublicKeysByPlugin(compact(stores.map((store) => store.plugin_id)));
+
+        return stores.map((store) => maskArtifactStore(store, publicKeys));
+    }
+
+    async getArtifactStore(storeId: string): Promise<ArtifactStore> {
         const url = `/admin/artifact_stores/${encodeURIComponent(storeId)}`;
-        return this.get<GocdDocument>(url, "v1");
+        const store = await this.get<ArtifactStoreResponse>(url, "v1");
+        const publicKeys = await this.getPublicKeysByPlugin(compact([store.plugin_id]));
+
+        return maskArtifactStore(store, publicKeys);
+    }
+
+    private async fetchElasticProfiles(options?: GetOptions): Promise<ElasticProfileResponse[]> {
+        const { _embedded } = await this.get<ElasticProfilesResponse>("/elastic/profiles", "v2", options);
+        return _embedded?.profiles ?? [];
+    }
+
+    private async fetchClusterProfiles(options?: GetOptions): Promise<ClusterProfileResponse[]> {
+        const { _embedded } = await this.get<ClusterProfilesResponse>("/admin/elastic/cluster_profiles", "v1", options);
+        return _embedded?.cluster_profiles ?? [];
+    }
+
+    private async fetchClusterProfile(clusterId: string, options?: GetOptions): Promise<ClusterProfileResponse> {
+        const url = `/admin/elastic/cluster_profiles/${encodeURIComponent(clusterId)}`;
+        return this.get<ClusterProfileResponse>(url, "v1", options);
+    }
+
+    async listElasticAgentProfiles(): Promise<ElasticAgentProfile[]> {
+        const [profiles, { data: clusters = [] }] = await Promise.all([
+            this.fetchElasticProfiles(),
+            this.settleOptional(this.fetchClusterProfiles(OPTIONAL_LOOKUP)),
+        ]);
+        const publicKeys = await this.getPublicKeysByPlugin(clusters.map((cluster) => cluster.plugin_id));
+
+        return profiles.map((profile) => {
+            const cluster = clusters.find(({ id }) => id === profile.cluster_profile_id);
+            return maskElasticProfile(profile, publicKeys, cluster);
+        });
+    }
+
+    async getElasticAgentProfile(profileId: string): Promise<ElasticAgentProfileDetails> {
+        const encodedId = encodeURIComponent(profileId);
+        const usagesUrl = `/internal/elastic/profiles/${encodedId}/usages`;
+        const [profile, { data: usages, error: usagesError }] = await Promise.all([
+            this.get<ElasticProfileResponse>(`/elastic/profiles/${encodedId}`, "v2"),
+            this.settleOptional(this.get<ElasticProfileUsageResponse[]>(usagesUrl, "v1", OPTIONAL_LOOKUP)),
+        ]);
+
+        const { data: cluster } = await this.settleOptional(
+            this.fetchClusterProfile(profile.cluster_profile_id, OPTIONAL_LOOKUP),
+        );
+        const publicKeys = await this.getPublicKeysByPlugin(cluster ? [cluster.plugin_id] : []);
+        const usageDetails = usages
+            ? { usages: countJobsByPipeline(usages), totalJobCount: usages.length }
+            : { usagesError };
+
+        return { ...maskElasticProfile(profile, publicKeys, cluster), ...usageDetails };
+    }
+
+    async listClusterProfiles(): Promise<ClusterProfile[]> {
+        const clusters = await this.fetchClusterProfiles();
+        const publicKeys = await this.getPublicKeysByPlugin(clusters.map((cluster) => cluster.plugin_id));
+
+        return clusters.map((cluster) => maskClusterProfile(cluster, publicKeys));
+    }
+
+    async getClusterProfile(clusterId: string): Promise<ClusterProfileDetails> {
+        const [cluster, { data: profiles, error: profilesError }] = await Promise.all([
+            this.fetchClusterProfile(clusterId),
+            this.settleOptional(this.fetchElasticProfiles(OPTIONAL_LOOKUP)),
+        ]);
+
+        const publicKeys = await this.getPublicKeysByPlugin([cluster.plugin_id]);
+        const clusterProfiles = profiles?.filter((profile) => profile.cluster_profile_id === cluster.id);
+        const profileDetails = clusterProfiles
+            ? { elasticAgentProfileIds: clusterProfiles.map(({ id }) => id) }
+            : { profilesError };
+
+        return { ...maskClusterProfile(cluster, publicKeys), ...profileDetails };
     }
 
     async getArtifactConfig(): Promise<GocdDocument> {

@@ -26,13 +26,13 @@ export const agentTools: ToolDefinition[] = [
     {
         name: "list_agents",
         description:
-            "List all build agents with hostname, enabled/disabled state, idle/building/lost status, free disk space, resources, environments, and the job each building agent is running. Use for 'which agents are idle', 'why is my job stuck in Scheduled', 'are any agents lost or disabled', or 'what is running right now'.",
+            "List the full record of every build agent, static and elastic: hostname, IP address, sandbox, operating system, agent versions, enabled/disabled state, idle/building/lost status, free disk space, resources, environments, elastic agent and plugin ids, and the job each building agent is running. Use for 'which agents are idle', 'why is my job stuck in Scheduled', 'are any agents lost or disabled', or 'what is running right now'.",
         schema: noArgsSchema,
     },
     {
         name: "get_agent",
         description:
-            "Get full details of one agent by UUID, including versions, elastic agent ids, and current build. Use after list_agents when one agent needs a closer look, or when a job instance names an agentUuid.",
+            "Get the full record of one agent by UUID, the same fields list_agents returns. Use when the UUID is already known, such as a job instance that names an agentUuid.",
         schema: getAgentSchema,
     },
     {

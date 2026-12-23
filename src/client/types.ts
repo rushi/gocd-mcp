@@ -258,38 +258,8 @@ export interface MaterialModificationsResponse {
 }
 
 // Agent Types (Accept v7, job run history v1)
-export interface AgentResponse {
-    uuid: string;
-    hostname: string;
-    ip_address: string;
-    operating_system: string;
-    agent_config_state: string;
-    agent_state: string;
-    build_state: string;
-    free_space: number | string;
-    resources?: string[];
-    environments?: Array<{ name: string }>;
-    elastic_plugin_id?: string;
-    build_details?: { pipeline_name: string; stage_name: string; job_name: string };
-}
-
 export interface AgentsResponse {
-    _embedded: { agents: AgentResponse[] };
-}
-
-export interface AgentSummary {
-    uuid: string;
-    hostname: string;
-    ipAddress: string;
-    operatingSystem: string;
-    configState: string;
-    agentState: string;
-    buildState: string;
-    freeSpace: number | string;
-    resources: string[];
-    environments: string[];
-    elasticPluginId?: string;
-    building?: { pipeline: string; stage: string; job: string };
+    _embedded: { agents: GocdDocument[] };
 }
 
 export const AGENT_JOB_SORT_COLUMNS = ["pipeline", "stage", "job", "result", "completed"] as const;
@@ -317,10 +287,91 @@ export interface ServerHealthMessage {
     time: string;
 }
 
-// Artifact Store Types (Accept v1)
-export interface ArtifactStoresResponse {
-    _embedded: { artifact_stores: GocdDocument[] };
+// Plugin Types (plugin info Accept v7)
+export interface PluginInfoResponse {
+    id: string;
+    extensions?: Array<Record<string, unknown>>;
 }
+
+/** GoCD omits `value` when the property is blank or stored encrypted. */
+export interface PluginPropertyResponse {
+    key: string;
+    value?: string | null;
+}
+
+export type PluginProperty = { key: string; value: string } | { key: string; isMasked: true };
+
+// Elastic Agent Types (elastic profiles Accept v2, cluster profiles and usages Accept v1)
+export interface ElasticProfileResponse {
+    id: string;
+    cluster_profile_id: string;
+    properties?: PluginPropertyResponse[];
+}
+
+export interface ElasticProfilesResponse {
+    _embedded?: { profiles?: ElasticProfileResponse[] };
+}
+
+export interface ClusterProfileResponse {
+    id: string;
+    plugin_id: string;
+    properties?: PluginPropertyResponse[];
+}
+
+/** GoCD's API docs name this list `profiles`; servers send `cluster_profiles`. */
+export interface ClusterProfilesResponse {
+    _embedded?: { cluster_profiles?: ClusterProfileResponse[] };
+}
+
+/** One job config that uses an elastic agent profile. */
+export interface ElasticProfileUsageResponse {
+    pipeline_name: string;
+    stage_name: string;
+    job_name: string;
+    template_name?: string;
+}
+
+export interface ElasticAgentProfile {
+    id: string;
+    clusterProfileId: string;
+    properties: PluginProperty[];
+}
+
+export interface ElasticProfileUsage {
+    pipeline: string;
+    template?: string;
+    jobCount: number;
+}
+
+export interface ElasticAgentProfileDetails extends ElasticAgentProfile {
+    usages?: ElasticProfileUsage[];
+    totalJobCount?: number;
+    usagesError?: string;
+}
+
+export interface ClusterProfile {
+    id: string;
+    pluginId: string;
+    properties: PluginProperty[];
+}
+
+export interface ClusterProfileDetails extends ClusterProfile {
+    elasticAgentProfileIds?: string[];
+    profilesError?: string;
+}
+
+// Artifact Store Types (Accept v1)
+export interface ArtifactStoreResponse {
+    id: string;
+    plugin_id?: string;
+    properties?: PluginPropertyResponse[];
+}
+
+export interface ArtifactStoresResponse {
+    _embedded: { artifact_stores: ArtifactStoreResponse[] };
+}
+
+export type ArtifactStore = Omit<ArtifactStoreResponse, "properties"> & { properties: PluginProperty[] };
 
 // Artifact Types
 export interface ArtifactFile {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import nock from "nock";
 import { BoundGoCDClient, GoCDClient } from "@/client/gocd-client.js";
 
@@ -175,46 +175,30 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
     });
 
     describe("agent endpoints", () => {
-        it("summarizes agents with v7", async () => {
-            mockGet("/go/api/agents", "v7").reply(200, {
-                _embedded: {
-                    agents: [
-                        {
-                            ...LINKS,
-                            uuid: "u1",
-                            hostname: "h1",
-                            ip_address: "10.0.0.1",
-                            operating_system: "Linux",
-                            agent_config_state: "Enabled",
-                            agent_state: "Building",
-                            build_state: "Building",
-                            free_space: 100,
-                            environments: [{ name: "prod", origin: {} }],
-                            elastic_plugin_id: "ecs",
-                            build_details: { ...LINKS, pipeline_name: "p", stage_name: "s", job_name: "j" },
-                        },
-                    ],
-                },
-            });
+        it("returns every agent field with v7 and drops _links", async () => {
+            const buildDetails = { pipeline_name: "p", stage_name: "s", job_name: "j" };
+            const agent = {
+                uuid: "u1",
+                hostname: "h1",
+                ip_address: "10.0.0.1",
+                sandbox: "/var/lib/go-agent",
+                operating_system: "Linux",
+                agent_version: "25.1.0",
+                agent_bootstrapper_version: "25.1.0",
+                agent_config_state: "Enabled",
+                agent_state: "Building",
+                build_state: "Building",
+                free_space: 100,
+                resources: [],
+                environments: [{ name: "prod", origin: { type: "gocd" } }],
+                elastic_plugin_id: "ecs",
+                elastic_agent_id: "e1",
+                build_details: buildDetails,
+            };
+            const agentWithLinks = { ...LINKS, ...agent, build_details: { ...LINKS, ...buildDetails } };
+            mockGet("/go/api/agents", "v7").reply(200, { _embedded: { agents: [agentWithLinks] } });
 
-            const agents = await bound.listAgents();
-
-            expect(agents).toEqual([
-                {
-                    uuid: "u1",
-                    hostname: "h1",
-                    building: { pipeline: "p", stage: "s", job: "j" },
-                    freeSpace: 100,
-                    ipAddress: "10.0.0.1",
-                    resources: [],
-                    agentState: "Building",
-                    buildState: "Building",
-                    configState: "Enabled",
-                    operatingSystem: "Linux",
-                    elasticPluginId: "ecs",
-                    environments: ["prod"],
-                },
-            ]);
+            expect(await bound.listAgents()).toEqual([agent]);
         });
 
         it("fetches one agent with v7 and drops _links", async () => {
@@ -239,15 +223,35 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
     });
 
     describe("artifact admin endpoints", () => {
+        const PROPERTIES = [
+            { key: "Bucket", value: "b" },
+            { key: "Pin", value: "fake" },
+        ];
+        const STORE = { ...LINKS, id: "s3", plugin_id: "p", properties: PROPERTIES };
+        const PLUGIN = {
+            id: "p",
+            extensions: [
+                {
+                    store_config_settings: {
+                        configurations: [
+                            { key: "Bucket", metadata: { secure: false } },
+                            { key: "Pin", metadata: { secure: true } },
+                        ],
+                    },
+                },
+            ],
+        };
+
         it("lists artifact stores with v1", async () => {
             mockGet("/go/api/admin/artifact_stores", "v1").reply(200, {
                 ...LINKS,
                 _embedded: { artifact_stores: [{ ...LINKS, id: "s3", plugin_id: "p" }] },
             });
+            mockGet("/go/api/admin/plugin_info/p", "v7").reply(200, { id: "p" });
 
             const stores = await bound.listArtifactStores();
 
-            expect(stores).toEqual([{ id: "s3", plugin_id: "p" }]);
+            expect(stores).toEqual([{ id: "s3", plugin_id: "p", properties: [] }]);
         });
 
         it("fetches one artifact store", async () => {
@@ -255,7 +259,116 @@ describe("GoCDClient stage, material, agent, group, and artifact endpoints", () 
 
             const store = await bound.getArtifactStore("s3");
 
-            expect(store).toEqual({ id: "s3" });
+            expect(store).toEqual({ id: "s3", properties: [] });
+        });
+
+        it("masks secure store properties and reads plugin info once for stores sharing a plugin", async () => {
+            const stores = [STORE, { ...STORE, id: "s4" }];
+            mockGet("/go/api/admin/artifact_stores", "v1").reply(200, { _embedded: { artifact_stores: stores } });
+            const sendPlugin = vi.fn(() => [200, PLUGIN] as const);
+            mockGet("/go/api/admin/plugin_info/p", "v7").times(2).reply(sendPlugin);
+
+            const properties = [
+                { key: "Bucket", value: "b" },
+                { key: "Pin", isMasked: true },
+            ];
+            expect(await bound.listArtifactStores()).toEqual([
+                { id: "s3", plugin_id: "p", properties },
+                { id: "s4", plugin_id: "p", properties },
+            ]);
+            expect(sendPlugin).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([403, 404, 406])("masks every store property when plugin info returns %i", async (status) => {
+            mockGet("/go/api/admin/artifact_stores/s3", "v1").reply(200, STORE);
+            mockGet("/go/api/admin/plugin_info/p", "v7").reply(status, {});
+
+            const store = await bound.getArtifactStore("s3");
+
+            expect(store.properties).toEqual([
+                { key: "Bucket", isMasked: true },
+                { key: "Pin", isMasked: true },
+            ]);
+        });
+
+        it.each([
+            { id: "p" },
+            { id: "p", extensions: [] },
+            { id: "p", extensions: [{ type: "artifact" }] },
+            { id: "p", extensions: [null] },
+        ])("masks every store property when plugin info has no usable metadata: %j", async (plugin) => {
+            mockGet("/go/api/admin/artifact_stores/s3", "v1").reply(200, STORE);
+            mockGet("/go/api/admin/plugin_info/p", "v7").reply(200, plugin);
+
+            const store = await bound.getArtifactStore("s3");
+
+            expect(store.properties).toEqual([
+                { key: "Bucket", isMasked: true },
+                { key: "Pin", isMasked: true },
+            ]);
+        });
+
+        it("encodes the plugin id as one path segment", async () => {
+            mockGet("/go/api/admin/artifact_stores/s3", "v1").reply(200, { ...STORE, plugin_id: "a b/c" });
+            mockGet("/go/api/admin/plugin_info/a%20b%2Fc", "v7").reply(200, PLUGIN);
+
+            const store = await bound.getArtifactStore("s3");
+
+            expect(store.properties).toEqual([
+                { key: "Bucket", value: "b" },
+                { key: "Pin", isMasked: true },
+            ]);
+        });
+
+        it("returns masked properties when plugin info outlasts its 10 second budget", async () => {
+            const budget = new AbortController();
+            const createTimeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(budget.signal);
+            mockGet("/go/api/admin/artifact_stores/s3", "v1").reply(200, STORE);
+            mockGet("/go/api/admin/plugin_info/p", "v7").reply(() => {
+                budget.abort();
+                return [200, PLUGIN];
+            });
+
+            const store = await bound.getArtifactStore("s3");
+            const timeoutCalls = [...createTimeout.mock.calls];
+            createTimeout.mockRestore();
+
+            expect(timeoutCalls).toEqual([[10_000]]);
+            expect(store).toMatchObject({ id: "s3", properties: [{ isMasked: true }, { isMasked: true }] });
+        });
+
+        it("keeps each plugin's metadata to its own stores", async () => {
+            const stores = [STORE, { ...STORE, id: "s4", plugin_id: "q" }, { ...STORE, id: "s5", plugin_id: "r" }];
+            const configurations = [
+                { key: "Bucket", metadata: { secure: true } },
+                { key: "Pin", metadata: { secure: false } },
+            ];
+            mockGet("/go/api/admin/artifact_stores", "v1").reply(200, { _embedded: { artifact_stores: stores } });
+            mockGet("/go/api/admin/plugin_info/p", "v7").reply(200, PLUGIN);
+            mockGet("/go/api/admin/plugin_info/q", "v7").reply(200, {
+                id: "q",
+                extensions: [{ s: { configurations } }],
+            });
+            mockGet("/go/api/admin/plugin_info/r", "v7").reply(403, {});
+
+            const [first, second, third] = await bound.listArtifactStores();
+
+            const [maskedBucket, maskedPin] = ["Bucket", "Pin"].map((key) => ({ key, isMasked: true }));
+            expect(first.properties).toEqual([{ key: "Bucket", value: "b" }, maskedPin]);
+            expect(second.properties).toEqual([maskedBucket, { key: "Pin", value: "fake" }]);
+            expect(third.properties).toEqual([maskedBucket, maskedPin]);
+        });
+
+        it("rejects when the caller aborts while plugin info loads", async () => {
+            const controller = new AbortController();
+            const abortable = client.withToken(TOKEN, controller.signal);
+            mockGet("/go/api/admin/artifact_stores/s3", "v1").reply(200, STORE);
+            mockGet("/go/api/admin/plugin_info/p", "v7").reply(() => {
+                controller.abort();
+                return [200, PLUGIN];
+            });
+
+            await expect(abortable.getArtifactStore("s3")).rejects.toThrow();
         });
 
         it("fetches artifact config", async () => {
