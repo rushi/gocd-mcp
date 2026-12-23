@@ -317,6 +317,20 @@ export interface ServerHealthMessage {
     time: string;
 }
 
+// Plugin Types (plugin info Accept v7)
+export interface PluginInfoResponse {
+    id: string;
+    extensions?: Array<Record<string, unknown>>;
+}
+
+/** GoCD omits `value` when the property is blank or stored encrypted. */
+export interface PluginPropertyResponse {
+    key: string;
+    value?: string;
+}
+
+export type PluginProperty = { key: string; value: string } | { key: string; isMasked: true };
+
 // Artifact Store Types (Accept v1)
 export interface ArtifactStoresResponse {
     _embedded: { artifact_stores: GocdDocument[] };
