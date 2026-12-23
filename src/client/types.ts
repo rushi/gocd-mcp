@@ -301,6 +301,65 @@ export interface PluginPropertyResponse {
 
 export type PluginProperty = { key: string; value: string } | { key: string; isMasked: true };
 
+// Elastic Agent Types (elastic profiles Accept v2, cluster profiles and usages Accept v1)
+export interface ElasticProfileResponse {
+    id: string;
+    cluster_profile_id: string;
+    properties?: PluginPropertyResponse[];
+}
+
+export interface ElasticProfilesResponse {
+    _embedded?: { profiles?: ElasticProfileResponse[] };
+}
+
+export interface ClusterProfileResponse {
+    id: string;
+    plugin_id: string;
+    properties?: PluginPropertyResponse[];
+}
+
+/** GoCD's API docs name this list `profiles`; servers send `cluster_profiles`. */
+export interface ClusterProfilesResponse {
+    _embedded?: { cluster_profiles?: ClusterProfileResponse[] };
+}
+
+/** One job config that uses an elastic agent profile. */
+export interface ElasticProfileUsageResponse {
+    pipeline_name: string;
+    stage_name: string;
+    job_name: string;
+    template_name?: string;
+}
+
+export interface ElasticAgentProfile {
+    id: string;
+    clusterProfileId: string;
+    properties: PluginProperty[];
+}
+
+export interface ElasticProfileUsage {
+    pipeline: string;
+    template?: string;
+    jobCount: number;
+}
+
+export interface ElasticAgentProfileDetails extends ElasticAgentProfile {
+    usages?: ElasticProfileUsage[];
+    totalJobCount?: number;
+    usagesError?: string;
+}
+
+export interface ClusterProfile {
+    id: string;
+    pluginId: string;
+    properties: PluginProperty[];
+}
+
+export interface ClusterProfileDetails extends ClusterProfile {
+    elasticAgentProfileIds?: string[];
+    profilesError?: string;
+}
+
 // Artifact Store Types (Accept v1)
 export interface ArtifactStoreResponse {
     id: string;

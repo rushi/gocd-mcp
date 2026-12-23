@@ -1,6 +1,6 @@
 import got, { Got, HTTPError } from "got";
 import pino from "pino";
-import { compact, isNil, isString, uniq } from "es-toolkit";
+import { compact, groupBy, isNil, isString, uniq } from "es-toolkit";
 import { castArray, isEmpty } from "es-toolkit/compat";
 import qs from "qs";
 import { XMLParser } from "fast-xml-parser";
@@ -45,6 +45,16 @@ import {
     ArtifactStoreResponse,
     ArtifactStoresResponse,
     PluginInfoResponse,
+    ClusterProfile,
+    ClusterProfileDetails,
+    ClusterProfileResponse,
+    ClusterProfilesResponse,
+    ElasticAgentProfile,
+    ElasticAgentProfileDetails,
+    ElasticProfileResponse,
+    ElasticProfilesResponse,
+    ElasticProfileUsage,
+    ElasticProfileUsageResponse,
     ServerHealthMessage,
 } from "./types.js";
 
@@ -81,6 +91,31 @@ type SecureKeysByPlugin = Map<string, Set<string>>;
 function maskArtifactStore(store: ArtifactStoreResponse, secureKeys: SecureKeysByPlugin): ArtifactStore {
     const { plugin_id: pluginId = "", properties } = store;
     return { ...store, properties: maskProperties(properties, secureKeys.get(pluginId)) };
+}
+
+function maskClusterProfile(cluster: ClusterProfileResponse, secureKeys: SecureKeysByPlugin): ClusterProfile {
+    const { id, plugin_id: pluginId, properties } = cluster;
+    return { id, pluginId, properties: maskProperties(properties, secureKeys.get(pluginId)) };
+}
+
+/** An elastic profile names only its cluster, so without that cluster its plugin is unknown and all values are masked. */
+function maskElasticProfile(
+    profile: ElasticProfileResponse,
+    secureKeys: SecureKeysByPlugin,
+    cluster?: ClusterProfileResponse,
+): ElasticAgentProfile {
+    const { id, cluster_profile_id: clusterProfileId, properties } = profile;
+    const profileSecureKeys = cluster && secureKeys.get(cluster.plugin_id);
+
+    return { id, clusterProfileId, properties: maskProperties(properties, profileSecureKeys) };
+}
+
+function countJobsByPipeline(usages: ElasticProfileUsageResponse[]): ElasticProfileUsage[] {
+    const usagesByPipeline = groupBy(usages, (usage) => usage.pipeline_name);
+
+    return Object.entries(usagesByPipeline).map(([pipeline, jobs]) => {
+        return { pipeline, template: jobs[0].template_name, jobCount: jobs.length };
+    });
 }
 
 const logger = pino(
@@ -457,6 +492,73 @@ export class BoundGoCDClient {
         const secureKeys = await this.getSecureKeysByPlugin(compact([store.plugin_id]));
 
         return maskArtifactStore(store, secureKeys);
+    }
+
+    private async fetchElasticProfiles(): Promise<ElasticProfileResponse[]> {
+        const { _embedded } = await this.get<ElasticProfilesResponse>("/elastic/profiles", "v2");
+        return _embedded?.profiles ?? [];
+    }
+
+    private async fetchClusterProfiles(): Promise<ClusterProfileResponse[]> {
+        const { _embedded } = await this.get<ClusterProfilesResponse>("/admin/elastic/cluster_profiles", "v1");
+        return _embedded?.cluster_profiles ?? [];
+    }
+
+    private async fetchClusterProfile(clusterId: string): Promise<ClusterProfileResponse> {
+        const url = `/admin/elastic/cluster_profiles/${encodeURIComponent(clusterId)}`;
+        return this.get<ClusterProfileResponse>(url, "v1");
+    }
+
+    async listElasticAgentProfiles(): Promise<ElasticAgentProfile[]> {
+        const [profiles, { data: clusters = [] }] = await Promise.all([
+            this.fetchElasticProfiles(),
+            this.settleOptional(this.fetchClusterProfiles()),
+        ]);
+        const secureKeys = await this.getSecureKeysByPlugin(clusters.map((cluster) => cluster.plugin_id));
+
+        return profiles.map((profile) => {
+            const cluster = clusters.find(({ id }) => id === profile.cluster_profile_id);
+            return maskElasticProfile(profile, secureKeys, cluster);
+        });
+    }
+
+    async getElasticAgentProfile(profileId: string): Promise<ElasticAgentProfileDetails> {
+        const encodedId = encodeURIComponent(profileId);
+        const usagesUrl = `/internal/elastic/profiles/${encodedId}/usages`;
+        const [profile, { data: usages, error: usagesError }] = await Promise.all([
+            this.get<ElasticProfileResponse>(`/elastic/profiles/${encodedId}`, "v2"),
+            this.settleOptional(this.get<ElasticProfileUsageResponse[]>(usagesUrl, "v1")),
+        ]);
+
+        const { data: cluster } = await this.settleOptional(this.fetchClusterProfile(profile.cluster_profile_id));
+        const secureKeys = await this.getSecureKeysByPlugin(cluster ? [cluster.plugin_id] : []);
+        const usageDetails = usages
+            ? { usages: countJobsByPipeline(usages), totalJobCount: usages.length }
+            : { usagesError };
+
+        return { ...maskElasticProfile(profile, secureKeys, cluster), ...usageDetails };
+    }
+
+    async listClusterProfiles(): Promise<ClusterProfile[]> {
+        const clusters = await this.fetchClusterProfiles();
+        const secureKeys = await this.getSecureKeysByPlugin(clusters.map((cluster) => cluster.plugin_id));
+
+        return clusters.map((cluster) => maskClusterProfile(cluster, secureKeys));
+    }
+
+    async getClusterProfile(clusterId: string): Promise<ClusterProfileDetails> {
+        const [cluster, { data: profiles, error: profilesError }] = await Promise.all([
+            this.fetchClusterProfile(clusterId),
+            this.settleOptional(this.fetchElasticProfiles()),
+        ]);
+
+        const secureKeys = await this.getSecureKeysByPlugin([cluster.plugin_id]);
+        const clusterProfiles = profiles?.filter((profile) => profile.cluster_profile_id === cluster.id);
+        const profileDetails = clusterProfiles
+            ? { elasticAgentProfileIds: clusterProfiles.map(({ id }) => id) }
+            : { profilesError };
+
+        return { ...maskClusterProfile(cluster, secureKeys), ...profileDetails };
     }
 
     async getArtifactConfig(): Promise<GocdDocument> {
